@@ -83,17 +83,23 @@ Local image resolution accepts only relative PNG, JPEG, GIF, and WebP files veri
 
 ## PDF Export Setup
 
-PDF export renders the static document view through `reactive-md/pdf` and checks for Playwright and Chromium on demand:
+The extension ships `playwright-core` and renders static document views through `reactive-md/pdf`:
 
-1. **With Playwright / Chromium**: Install `playwright` and its Chromium browser binary (for example, `npx playwright install chromium`), or set `reactiveMd.pdf.executablePath` in a trusted workspace to point to an existing Chrome or Chromium binary.
-2. **Without a local browser dependency**: Run `ReactiveMD: Export Static HTML`, open the exported file in any browser, and print to PDF.
+1. **Automatic local browser detection**: Uses an existing Google Chrome, Microsoft Edge, or Chromium installation automatically, including in Restricted Mode.
+2. **Playwright Chromium**: Run `npx playwright install chromium` if no local Chromium-family browser is installed.
+3. **Custom executable (Trusted Mode)**: Set `reactiveMd.pdf.executablePath` to point to a specific Chrome or Chromium binary.
+4. **Browser print fallback**: Run `ReactiveMD: Export Static HTML`, open the exported file in any browser, and print to PDF (`Ctrl+P` / `Cmd+P`).
+
+## Project Extensions
+
+Trusted workspaces can enable local plugins and themes from `plugin/` and `theme/` directories (or a custom entry module via `reactiveMd.projectExtensions.extensionsEntry`). To keep the VSIX single-package and cross-platform, trusted workspaces resolve `vite` (`^8.0.0`) from the project's `node_modules` (`npm install -D vite`).
 
 ## Known Limitations
 
 - Designed for VS Code desktop (`^1.96.0`, Node `>=22.12.0`). Local files and untitled buffers with the `ReactiveMD` language ID are supported.
-- PDF export requires an on-demand Playwright/Chromium runtime; Interactive and Static HTML exports have no external browser dependency.
+- PDF export requires a local Chrome, Edge, or Chromium binary (or `npx playwright install chromium`); Interactive and Static HTML exports have no external browser dependency.
 - Document-level imports convert CSV and JSON files into embedded snapshots; subsequent changes to the source data file require re-importing.
-- Project extensions load custom code only in trusted workspaces after the user explicitly enables `reactiveMd.projectExtensions.enabled`.
+- Project extensions load custom code only in trusted workspaces after the user explicitly enables `reactiveMd.projectExtensions.enabled`, and require `vite` (`^8.0.0`) in the workspace's `node_modules`.
 
 ## Feedback
 

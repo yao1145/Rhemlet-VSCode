@@ -7,7 +7,11 @@ import * as vscode from 'vscode';
 import { ProjectManager } from './project/project-manager';
 import { ReactiveMdLanguageService } from './service/language-service';
 import { WorkerClient } from './service/worker-client';
-import { registerCommands } from './vscode/commands';
+import {
+  publishAnalysisOutcome,
+  publishWorkspaceConfigOutcomes,
+  registerCommands,
+} from './vscode/commands';
 import {
   buildWorkspaceProjectConfig,
   readReactiveMdConfig,
@@ -19,7 +23,6 @@ import {
   clearDiagnostics,
   isReactiveMdDocument,
   registerLanguageProviders,
-  syncDiagnostics,
 } from './vscode/providers';
 
 interface ExtensionRuntimeState {
@@ -136,23 +139,7 @@ async function analyzeDocument(
     return;
   }
 
-  syncDiagnostics(state.diagnostics, document, outcome.diagnostics);
-
-  const hasErrors = outcome.diagnostics.some((d) => d.severity === 'error');
-  const backend =
-    outcome.stats?.backend === 'wasm' || outcome.stats?.backend === 'js'
-      ? outcome.stats.backend
-      : undefined;
-
-  state.previewManager.updateSnapshot(uriString, {
-    doc: outcome.doc,
-    compiled: outcome.document ?? null,
-    source: document.getText(),
-    stale: !outcome.document || hasErrors,
-    diagnostics: outcome.diagnostics,
-    backend,
-    timingMs: outcome.timingMs,
-  });
+  publishAnalysisOutcome(state, document, outcome);
 }
 
 async function reloadWorkspaceFolder(
@@ -161,10 +148,11 @@ async function reloadWorkspaceFolder(
 ): Promise<void> {
   const projectConfig = buildWorkspaceProjectConfig(folder);
   const projectState = await state.projectManager.loadWorkspace(projectConfig);
-  await state.languageService.setWorkspaceConfig(
+  const outcomes = await state.languageService.setWorkspaceConfig(
     folder.uri.fsPath,
     projectState.active?.host.config,
   );
+  publishWorkspaceConfigOutcomes(state, outcomes);
   setupWatchersForFolder(state, folder);
   state.previewManager.refreshProjectRoot(folder.uri.fsPath);
 }
@@ -178,7 +166,9 @@ async function syncAllWorkspaceFolders(state: ExtensionRuntimeState): Promise<vo
     } else {
       disposeWatchersForRoot(state, folder.uri.fsPath);
       await state.projectManager.loadWorkspace(buildWorkspaceProjectConfig(folder));
-      await state.languageService.setWorkspaceConfig(folder.uri.fsPath, undefined);
+      const outcomes = await state.languageService.setWorkspaceConfig(folder.uri.fsPath, undefined);
+      publishWorkspaceConfigOutcomes(state, outcomes);
+      state.previewManager.refreshProjectRoot(folder.uri.fsPath);
     }
   }
 }
@@ -297,7 +287,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       for (const removed of event.removed) {
         disposeWatchersForRoot(state, removed.uri.fsPath);
         void projectManager.disable(removed.uri.fsPath);
-        void languageService.setWorkspaceConfig(removed.uri.fsPath, undefined);
+        void languageService.setWorkspaceConfig(removed.uri.fsPath, undefined).then((outcomes) => {
+          publishWorkspaceConfigOutcomes(state, outcomes);
+          previewManager.refreshProjectRoot(removed.uri.fsPath);
+        });
       }
       for (const added of event.added) {
         const cfg = readReactiveMdConfig(added.uri);

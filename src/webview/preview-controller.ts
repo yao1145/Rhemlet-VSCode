@@ -21,6 +21,7 @@ import {
   type DocumentIdentity,
   type PreviewColorScheme,
   type PreviewLocale,
+  type PreviewRenderState,
   type ProtocolError,
   type RenderSnapshotMessage,
   type RequestStateSnapshotMessage,
@@ -41,6 +42,7 @@ export interface PreviewState {
   readonly source: string;
   readonly colorScheme: PreviewColorScheme;
   readonly locale: PreviewLocale;
+  readonly renderState: PreviewRenderState;
   readonly stale: boolean;
   readonly diagnostics: readonly PreviewDiagnosticItem[];
   readonly hostError: ProtocolError | null;
@@ -237,6 +239,7 @@ function createInitialState(): PreviewState {
     source: '',
     colorScheme: 'light',
     locale: 'en',
+    renderState: 'normal',
     stale: false,
     diagnostics: [],
     hostError: null,
@@ -287,15 +290,71 @@ export class PreviewController {
     });
   }
 
+  private applyCompiledSnapshot(
+    prev: PreviewState,
+    isSameSession: boolean,
+    message: RenderSnapshotMessage,
+    nextCompiled: LocalDocument,
+    renderState: 'normal' | 'recovered',
+    diagnostics: readonly PreviewDiagnosticItem[],
+    assetUris: Readonly<Record<string, string>>,
+  ): PreviewState {
+    if (isSameSession && prev.runtime) {
+      const update = updateLocalRuntime(prev.runtime, nextCompiled, { notify: false });
+      if (update.ok) {
+        notifyLocalRuntime(prev.runtime);
+        this.state = {
+          doc: message.doc,
+          document: nextCompiled,
+          runtime: prev.runtime,
+          source: message.source,
+          colorScheme: message.colorScheme,
+          locale: message.locale,
+          renderState,
+          stale: false,
+          diagnostics,
+          hostError: null,
+          assetUris,
+          backend: message.backend,
+          timingMs: message.timingMs,
+          runtimeGeneration: prev.runtimeGeneration,
+        };
+        this.emit();
+        return this.state;
+      }
+    }
+
+    this.disposeRuntime();
+    const freshRuntime = this.createFreshRuntime(message.doc, nextCompiled);
+    this.state = {
+      doc: message.doc,
+      document: nextCompiled,
+      runtime: freshRuntime,
+      source: message.source,
+      colorScheme: message.colorScheme,
+      locale: message.locale,
+      renderState,
+      stale: false,
+      diagnostics,
+      hostError: null,
+      assetUris,
+      backend: message.backend,
+      timingMs: message.timingMs,
+      runtimeGeneration: prev.runtimeGeneration + 1,
+    };
+    this.emit();
+    return this.state;
+  }
+
   /**
    * Apply a `renderSnapshot` message from the extension host.
    *
-   * - Same `(uri, openInstanceId, configKey)` reuses the active `LocalRuntime`
-   *   via `updateLocalRuntime` + `notifyLocalRuntime`, preserving compatible
-   *   control values across prose edits.
-   * - `stale: true` keeps the last-known-good `LocalDocument` + `LocalRuntime`
-   *   mounted while surfacing the current revision's diagnostics.
-   * - Changing `uri`, `openInstanceId`, or `configKey` disposes the old runtime
+   * - `normal`: update/create `LocalRuntime` from `compiled`, clear stale/recovery error state.
+   * - `recovered`: update/create `LocalRuntime` from tolerant `compiled` and surface diagnostics.
+   * - `stale-previous`: keep last-known-good `LocalDocument` + `LocalRuntime` alive when present
+   *   for the same session; fall back to `recovered` when no previous preview exists and a valid
+   *   tolerant document is supplied; otherwise render the error state.
+   * - Changing `uri`, `openInstanceId`, `configKey`, or `hostConfigKey` disposes the old runtime
    *   and mounts a fresh one.
    */
   applyRenderSnapshot(message: RenderSnapshotMessage): PreviewState {
@@ -310,8 +369,10 @@ export class PreviewController {
     const diagnostics = normalizePreviewDiagnostics(message.diagnostics);
     const assetUris = extractAssetUris(message);
     const nextCompiled = isCompiledLocalDocument(message.compiled) ? message.compiled : null;
+    const effectiveState: PreviewRenderState =
+      message.renderState ?? (message.stale === true ? 'stale-previous' : 'normal');
 
-    if (message.stale === true) {
+    if (effectiveState === 'stale-previous') {
       if (isSameSession && prev.runtime && prev.document) {
         this.state = {
           ...prev,
@@ -319,6 +380,7 @@ export class PreviewController {
           source: message.source,
           colorScheme: message.colorScheme,
           locale: message.locale,
+          renderState: 'stale-previous',
           stale: true,
           diagnostics,
           hostError: null,
@@ -329,7 +391,19 @@ export class PreviewController {
         return this.state;
       }
 
-      // Different session with no valid compiled document yet.
+      // No previous valid preview for this session: render tolerant AST as recovered if available.
+      if (nextCompiled) {
+        return this.applyCompiledSnapshot(
+          prev,
+          isSameSession,
+          message,
+          nextCompiled,
+          'recovered',
+          diagnostics,
+          assetUris,
+        );
+      }
+
       if (!isSameSession) {
         this.disposeRuntime();
       }
@@ -340,6 +414,7 @@ export class PreviewController {
         source: message.source,
         colorScheme: message.colorScheme,
         locale: message.locale,
+        renderState: 'stale-previous',
         stale: true,
         diagnostics,
         hostError: null,
@@ -353,14 +428,14 @@ export class PreviewController {
     }
 
     if (!nextCompiled) {
-      // Malformed/empty compiled payload without `stale: true`: surface cleanly
-      // while preserving any existing session runtime.
+      // Malformed/empty compiled payload for normal/recovered: preserve any existing session runtime.
       if (isSameSession && prev.runtime && prev.document) {
         this.state = {
           ...prev,
           doc: message.doc,
           colorScheme: message.colorScheme,
           locale: message.locale,
+          renderState: 'stale-previous',
           stale: true,
           diagnostics,
           hostError: {
@@ -382,6 +457,7 @@ export class PreviewController {
         source: message.source,
         colorScheme: message.colorScheme,
         locale: message.locale,
+        renderState: 'normal',
         stale: false,
         diagnostics,
         hostError: {
@@ -398,71 +474,15 @@ export class PreviewController {
       return this.state;
     }
 
-    // Same session with existing live runtime -> incremental update preserving state!
-    if (isSameSession && prev.runtime) {
-      const update = updateLocalRuntime(prev.runtime, nextCompiled, { notify: false });
-      if (update.ok) {
-        notifyLocalRuntime(prev.runtime);
-        this.state = {
-          doc: message.doc,
-          document: nextCompiled,
-          runtime: prev.runtime,
-          source: message.source,
-          colorScheme: message.colorScheme,
-          locale: message.locale,
-          stale: false,
-          diagnostics,
-          hostError: null,
-          assetUris,
-          backend: message.backend,
-          timingMs: message.timingMs,
-          runtimeGeneration: prev.runtimeGeneration,
-        };
-        this.emit();
-        return this.state;
-      }
-      // Fallback: recreate runtime if updateLocalRuntime could not adopt the document.
-      this.disposeRuntime();
-      const freshRuntime = this.createFreshRuntime(message.doc, nextCompiled);
-      this.state = {
-        doc: message.doc,
-        document: nextCompiled,
-        runtime: freshRuntime,
-        source: message.source,
-        colorScheme: message.colorScheme,
-        locale: message.locale,
-        stale: false,
-        diagnostics,
-        hostError: null,
-        assetUris,
-        backend: message.backend,
-        timingMs: message.timingMs,
-        runtimeGeneration: prev.runtimeGeneration + 1,
-      };
-      this.emit();
-      return this.state;
-    }
-
-    // New document, open instance, or configKey -> dispose old runtime and create fresh one.
-    this.disposeRuntime();
-    const freshRuntime = this.createFreshRuntime(message.doc, nextCompiled);
-    this.state = {
-      doc: message.doc,
-      document: nextCompiled,
-      runtime: freshRuntime,
-      source: message.source,
-      colorScheme: message.colorScheme,
-      locale: message.locale,
-      stale: false,
+    return this.applyCompiledSnapshot(
+      prev,
+      isSameSession,
+      message,
+      nextCompiled,
+      effectiveState,
       diagnostics,
-      hostError: null,
       assetUris,
-      backend: message.backend,
-      timingMs: message.timingMs,
-      runtimeGeneration: prev.runtimeGeneration + 1,
-    };
-    this.emit();
-    return this.state;
+    );
   }
 
   setColorScheme(colorScheme: PreviewColorScheme): void {

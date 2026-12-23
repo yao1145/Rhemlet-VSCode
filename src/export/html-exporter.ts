@@ -31,7 +31,7 @@ import {
   type LocalStandaloneBundle,
 } from 'reactive-md/export';
 import { readExportAsset } from 'reactive-md/export-assets';
-import { createReactHost, type LocalReactHost } from 'reactive-md/react';
+import { createReactHost, type LocalComponentStateDocument, type LocalReactHost } from 'reactive-md/react';
 import { renderLocalStaticDocument } from 'reactive-md/react/server';
 import type { LocalStandaloneBuild } from 'reactive-md/build';
 import {
@@ -57,24 +57,30 @@ export class ExportCompileError extends Error {
 export class ExportStateMismatchError extends Error {
   readonly expectedRevision: number;
   readonly actualRevision: number;
-  readonly expectedConfigKey: string;
-  readonly actualConfigKey: string;
+  readonly expectedCompileOptionsKey: string;
+  readonly actualCompileOptionsKey: string;
+  readonly expectedHostConfigKey: string;
+  readonly actualHostConfigKey: string;
 
   constructor(
     message: string,
     identity: {
       expectedRevision: number;
       actualRevision: number;
-      expectedConfigKey: string;
-      actualConfigKey: string;
+      expectedCompileOptionsKey: string;
+      actualCompileOptionsKey: string;
+      expectedHostConfigKey: string;
+      actualHostConfigKey: string;
     },
   ) {
     super(message);
     this.name = 'ExportStateMismatchError';
     this.expectedRevision = identity.expectedRevision;
     this.actualRevision = identity.actualRevision;
-    this.expectedConfigKey = identity.expectedConfigKey;
-    this.actualConfigKey = identity.actualConfigKey;
+    this.expectedCompileOptionsKey = identity.expectedCompileOptionsKey;
+    this.actualCompileOptionsKey = identity.actualCompileOptionsKey;
+    this.expectedHostConfigKey = identity.expectedHostConfigKey;
+    this.actualHostConfigKey = identity.actualHostConfigKey;
   }
 }
 
@@ -88,15 +94,21 @@ export class ExportAssetError extends Error {
   }
 }
 
-export interface ExportHtmlStateSnapshot {
-  readonly stateFile: LocalStateFile | unknown;
-  readonly macroState?: LocalMacroStateFile | unknown;
-  readonly componentState?: unknown;
+export interface PreviewStateSnapshot {
+  readonly stateFile: LocalStateFile;
+  readonly macroState?: LocalMacroStateFile;
+  readonly componentState?: LocalComponentStateDocument;
   readonly expectedRevision: number;
   readonly actualRevision: number;
-  readonly expectedConfigKey: string;
-  readonly actualConfigKey: string;
+  /** Compile session identity (`localCompileOptionsKey(...)`). */
+  readonly expectedCompileOptionsKey: string;
+  readonly actualCompileOptionsKey: string;
+  /** Host component/theme config identity (`host.config.key`). */
+  readonly expectedHostConfigKey: string;
+  readonly actualHostConfigKey: string;
 }
+
+export type ExportHtmlStateSnapshot = PreviewStateSnapshot;
 
 export interface ExportProjectHost {
   readonly host: LocalReactHost;
@@ -117,7 +129,7 @@ export interface ExportHtmlOptions {
   /** Directory containing `standalone.js`, `styles.css`, `print.css`, `THIRD_PARTY_NOTICES.md`. */
   readonly extensionAssetsDir?: string;
   readonly stateSource?: HtmlStateSource;
-  readonly stateSnapshot?: ExportHtmlStateSnapshot;
+  readonly stateSnapshot?: PreviewStateSnapshot;
   readonly projectHost?: ExportProjectHost;
   readonly compileOptions?: Omit<LocalCompileOptions, 'strict' | 'sourcePhase' | 'config' | 'hostComponents'>;
   readonly externalValues?: Readonly<Record<string, LocalValue>>;
@@ -282,28 +294,39 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
     if (!snapshot) {
       throw new Error('Export stateSource is "preview" but no stateSnapshot was provided.');
     }
-    if (
-      snapshot.expectedRevision !== snapshot.actualRevision ||
-      snapshot.expectedConfigKey !== snapshot.actualConfigKey
-    ) {
+    const identity = {
+      expectedRevision: snapshot.expectedRevision,
+      actualRevision: snapshot.actualRevision,
+      expectedCompileOptionsKey: snapshot.expectedCompileOptionsKey,
+      actualCompileOptionsKey: snapshot.actualCompileOptionsKey,
+      expectedHostConfigKey: snapshot.expectedHostConfigKey,
+      actualHostConfigKey: snapshot.actualHostConfigKey,
+    };
+
+    if (snapshot.expectedRevision !== snapshot.actualRevision) {
       throw new ExportStateMismatchError(
-        `Preview state snapshot identity mismatch (expected rev ${snapshot.expectedRevision} / config ${snapshot.expectedConfigKey}, got rev ${snapshot.actualRevision} / config ${snapshot.actualConfigKey}).`,
-        {
-          expectedRevision: snapshot.expectedRevision,
-          actualRevision: snapshot.actualRevision,
-          expectedConfigKey: snapshot.expectedConfigKey,
-          actualConfigKey: snapshot.actualConfigKey,
-        },
+        `Preview state snapshot revision mismatch (expected rev ${snapshot.expectedRevision}, got rev ${snapshot.actualRevision}).`,
+        identity,
       );
     }
-    if (snapshot.actualConfigKey !== activeHost.config.key) {
+    if (snapshot.expectedCompileOptionsKey !== snapshot.actualCompileOptionsKey) {
       throw new ExportStateMismatchError(
-        `Preview state snapshot config key (${snapshot.actualConfigKey}) does not match active export config (${activeHost.config.key}).`,
+        `Preview state snapshot compile options key mismatch (expected ${snapshot.expectedCompileOptionsKey}, got ${snapshot.actualCompileOptionsKey}).`,
+        identity,
+      );
+    }
+    if (snapshot.expectedHostConfigKey !== snapshot.actualHostConfigKey) {
+      throw new ExportStateMismatchError(
+        `Preview state snapshot host config key mismatch (expected ${snapshot.expectedHostConfigKey}, got ${snapshot.actualHostConfigKey}).`,
+        identity,
+      );
+    }
+    if (snapshot.actualHostConfigKey !== activeHost.config.key) {
+      throw new ExportStateMismatchError(
+        `Preview state snapshot host config key (${snapshot.actualHostConfigKey}) does not match active export host config (${activeHost.config.key}).`,
         {
-          expectedRevision: snapshot.expectedRevision,
-          actualRevision: snapshot.actualRevision,
-          expectedConfigKey: activeHost.config.key,
-          actualConfigKey: snapshot.actualConfigKey,
+          ...identity,
+          expectedHostConfigKey: activeHost.config.key,
         },
       );
     }

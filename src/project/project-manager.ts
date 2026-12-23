@@ -13,7 +13,9 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Diagnostic, LocalCompileOptions } from 'reactive-md';
 import {
   buildLocalProjectHost,
@@ -22,6 +24,8 @@ import {
   type LocalProjectDiscovery,
   type LocalProjectHostBuild,
   type LocalStandaloneBuild,
+  type LocalViteApi,
+  type LocalViteSource,
 } from 'reactive-md/build';
 import type { LocalComponentCapabilities } from 'reactive-md/sdk';
 import type { LocalReactHost } from 'reactive-md/react';
@@ -36,6 +40,7 @@ export interface WorkspaceProjectConfig {
   readonly themeDir?: string;
   readonly extensionsEntry?: string;
   readonly defaultPreset?: 'default' | 'minimal' | 'none';
+  readonly vite?: LocalViteSource;
 }
 
 export interface ProjectComponentCapabilitySummary {
@@ -184,13 +189,92 @@ function buildCapabilityReport(build: LocalProjectHostBuild): ProjectCapabilityR
   });
 }
 
+function extractViteBuildFacade(mod: unknown): LocalViteApi | undefined {
+  if (!mod || typeof mod !== 'object') return undefined;
+  const candidate = mod as {
+    readonly build?: unknown;
+    readonly default?: { readonly build?: unknown };
+  };
+  if (typeof candidate.build === 'function') {
+    return { build: candidate.build.bind(candidate) as LocalViteApi['build'] };
+  }
+  if (candidate.default && typeof candidate.default.build === 'function') {
+    return { build: candidate.default.build.bind(candidate.default) as LocalViteApi['build'] };
+  }
+  return undefined;
+}
+
+function locateViteFromWorkspace(projectRoot: string): string | undefined {
+  let current = path.resolve(projectRoot);
+  while (true) {
+    try {
+      const req = createRequire(path.join(current, 'package.json'));
+      return req.resolve('vite');
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return undefined;
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Resolve Vite starting from `projectRoot/package.json` and walking up parent
+ * directories to the filesystem root. Returns `undefined` if Vite cannot be
+ * located or does not expose a `build` function.
+ */
+export async function resolveTrustedProjectVite(
+  projectRoot: string,
+): Promise<LocalViteApi | undefined> {
+  const resolved = locateViteFromWorkspace(projectRoot);
+  if (!resolved) return undefined;
+  try {
+    const mod = await import(pathToFileURL(resolved).href);
+    return extractViteBuildFacade(mod);
+  } catch {
+    return undefined;
+  }
+}
+
 export class ProjectManager {
   private readonly cacheBaseDir: string;
   private readonly states = new Map<string, WorkspaceProjectState>();
+  private readonly generations = new Map<string, number>();
   private readonly listeners = new Set<ProjectStateListener>();
 
   constructor(options: ProjectManagerOptions) {
     this.cacheBaseDir = path.resolve(options.cacheDir);
+  }
+
+  private nextGeneration(normalizedRoot: string): number {
+    const next = (this.generations.get(normalizedRoot) ?? 0) + 1;
+    this.generations.set(normalizedRoot, next);
+    return next;
+  }
+
+  private isLatestGeneration(normalizedRoot: string, gen: number): boolean {
+    return this.generations.get(normalizedRoot) === gen;
+  }
+
+  private currentOrDisabledSnapshot(
+    normalizedRoot: string,
+    root: string,
+    config?: WorkspaceProjectConfig,
+  ): WorkspaceProjectState {
+    return (
+      this.states.get(normalizedRoot) ??
+      Object.freeze({
+        root: path.resolve(root),
+        normalizedRoot,
+        status: 'disabled',
+        isTrusted: config?.isTrusted ?? true,
+        enabled: config?.enabled ?? false,
+        hasError: false,
+        stalePreviousVersion: false,
+        lastDiagnostics: Object.freeze([]),
+        conflicts: Object.freeze([]),
+      })
+    );
   }
 
   onDidChange(listener: ProjectStateListener): () => void {
@@ -267,10 +351,14 @@ export class ProjectManager {
    */
   async loadWorkspace(config: WorkspaceProjectConfig): Promise<WorkspaceProjectState> {
     const normalizedRoot = normalizeRootKey(config.root);
+    const gen = this.nextGeneration(normalizedRoot);
     const previous = this.states.get(normalizedRoot);
 
     if (!canUseProjectExtensions(config.isTrusted)) {
       await this.cleanupRootCache(normalizedRoot);
+      if (!this.isLatestGeneration(normalizedRoot, gen)) {
+        return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+      }
       const blocked: WorkspaceProjectState = Object.freeze({
         root: path.resolve(config.root),
         normalizedRoot,
@@ -289,6 +377,9 @@ export class ProjectManager {
 
     if (config.enabled !== true) {
       await this.cleanupRootCache(normalizedRoot);
+      if (!this.isLatestGeneration(normalizedRoot, gen)) {
+        return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+      }
       const disabled: WorkspaceProjectState = Object.freeze({
         root: path.resolve(config.root),
         normalizedRoot,
@@ -306,8 +397,35 @@ export class ProjectManager {
 
     const cacheDir = this.rootCacheDir(normalizedRoot);
     await mkdir(cacheDir, { recursive: true });
+    if (!this.isLatestGeneration(normalizedRoot, gen)) {
+      return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+    }
 
     try {
+      let vite: LocalViteSource | undefined = config.vite;
+      if (!vite) {
+        vite = await resolveTrustedProjectVite(config.root);
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
+      }
+      if (!vite) {
+        try {
+          const runtimeVite = await import('vite');
+          vite = extractViteBuildFacade(runtimeVite);
+        } catch {
+          vite = undefined;
+        }
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
+      }
+      if (!vite) {
+        throw new Error(
+          `Vite could not be resolved for workspace "${path.resolve(config.root)}". Install Vite in your project workspace (npm install -D vite) and reload project extensions.`,
+        );
+      }
+
       const hasManualEntry =
         typeof config.extensionsEntry === 'string' && config.extensionsEntry.trim().length > 0;
 
@@ -321,7 +439,11 @@ export class ProjectManager {
           cacheDir,
           includeWebviewBundle: true,
           includeStandaloneBundle: true,
+          vite,
         });
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
       } else {
         const pluginDir = config.pluginDir?.trim() || 'plugin';
         const themeDir = config.themeDir?.trim() || 'theme';
@@ -331,6 +453,9 @@ export class ProjectManager {
           pluginDir,
           themeDir,
         });
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
 
         built = await buildLocalProjectHost({
           projectRoot: config.root,
@@ -340,7 +465,11 @@ export class ProjectManager {
           cacheDir,
           includeWebviewBundle: true,
           includeStandaloneBundle: true,
+          vite,
         });
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
       }
 
       let webviewScriptPath: string | undefined;
@@ -350,7 +479,17 @@ export class ProjectManager {
         const fileName = `project-host-${webviewBundleHash}.js`;
         webviewScriptPath = path.join(cacheDir, fileName);
         await writeFileAtomically(webviewScriptPath, built.webviewBundle);
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          const activePath = this.states.get(normalizedRoot)?.active?.webviewScriptPath;
+          if (activePath !== webviewScriptPath) {
+            await rm(webviewScriptPath, { force: true }).catch(() => undefined);
+          }
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
         await this.pruneOldWebviewScripts(cacheDir, fileName);
+        if (!this.isLatestGeneration(normalizedRoot, gen)) {
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
       }
 
       const capabilities = buildCapabilityReport(built);
@@ -385,6 +524,9 @@ export class ProjectManager {
       this.emit(next);
       return next;
     } catch (error) {
+      if (!this.isLatestGeneration(normalizedRoot, gen)) {
+        return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+      }
       const diagnostics: readonly Diagnostic[] =
         error instanceof LocalBuildError ? Object.freeze([...error.diagnostics]) : Object.freeze([]);
       const message = error instanceof Error ? error.message : String(error);
@@ -414,8 +556,12 @@ export class ProjectManager {
    */
   async disable(root: string): Promise<WorkspaceProjectState> {
     const normalizedRoot = normalizeRootKey(root);
+    const gen = this.nextGeneration(normalizedRoot);
     const previous = this.states.get(normalizedRoot);
     await this.cleanupRootCache(normalizedRoot);
+    if (!this.isLatestGeneration(normalizedRoot, gen)) {
+      return this.currentOrDisabledSnapshot(normalizedRoot, root);
+    }
     const disabled: WorkspaceProjectState = Object.freeze({
       root: path.resolve(root),
       normalizedRoot,
@@ -435,9 +581,12 @@ export class ProjectManager {
    * Clear all workspace states, remove cached script directories, and drop listeners.
    */
   async dispose(): Promise<void> {
-    const roots = [...this.states.keys()];
+    const roots = new Set([...this.states.keys(), ...this.generations.keys()]);
+    for (const normalizedRoot of roots) {
+      this.nextGeneration(normalizedRoot);
+    }
     this.states.clear();
-    await Promise.all(roots.map((normalizedRoot) => this.cleanupRootCache(normalizedRoot)));
+    await Promise.all([...roots].map((normalizedRoot) => this.cleanupRootCache(normalizedRoot)));
     this.listeners.clear();
   }
 }

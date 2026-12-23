@@ -148,12 +148,66 @@ describe('PreviewController & structured-samples evaluation', () => {
       expect(s2.runtime?.getParameter('rate')).toBe(42);
       expect(s2.runtime?.evaluate('doubled')).toBe(84);
       expect(s2.stale).toBe(false);
+      expect(s2.renderState).toBe('normal');
     } finally {
       controller.dispose();
     }
   });
 
-  it('retains last-known-good runtime on stale snapshot and recovers cleanly', () => {
+  it('supports recovered state on fresh broken doc with tolerant AST and stale-previous fallback', () => {
+    const brokenSource = '<slider bind="rate" label="Rate" min="0" max="10" initial="4">\n\n<data-table label="T">';
+    const tolerantCompiled = compileLocal(brokenSource, { strict: false });
+    expect(tolerantCompiled.ok).toBe(true);
+    expect(tolerantCompiled.document).toBeDefined();
+    if (!tolerantCompiled.document) return;
+
+    const diag = {
+      code: 'local.tag.unclosed',
+      message: 'Unclosed tag <data-table>',
+      severity: 'error' as const,
+      range: { start: 64, end: 87 },
+    };
+
+    const controller = new PreviewController();
+    try {
+      // Explicit recovered state
+      const doc1 = makeDocIdentity({ uri: 'file:///workspace/recovered.reactive.md', revision: 1 });
+      const s1 = controller.applyRenderSnapshot(
+        makeSnapshot(doc1, brokenSource, structuredClone(tolerantCompiled.document), {
+          renderState: 'recovered',
+          diagnostics: [diag],
+        }),
+      );
+      expect(s1.renderState).toBe('recovered');
+      expect(s1.stale).toBe(false);
+      expect(s1.runtime).not.toBeNull();
+      expect(s1.diagnostics).toHaveLength(1);
+      expect(s1.runtime?.getParameter('rate')).toBe(4);
+    } finally {
+      controller.dispose();
+    }
+
+    // No previous valid preview + stale-previous + valid tolerant AST -> renders as recovered
+    const controller2 = new PreviewController();
+    try {
+      const doc1 = makeDocIdentity({ uri: 'file:///workspace/fresh-broken.reactive.md', revision: 1 });
+      const s1 = controller2.applyRenderSnapshot(
+        makeSnapshot(doc1, brokenSource, structuredClone(tolerantCompiled.document), {
+          renderState: 'stale-previous',
+          stale: true,
+          diagnostics: [diag],
+        }),
+      );
+      expect(s1.renderState).toBe('recovered');
+      expect(s1.stale).toBe(false);
+      expect(s1.runtime).not.toBeNull();
+      expect(s1.diagnostics).toHaveLength(1);
+    } finally {
+      controller2.dispose();
+    }
+  });
+
+  it('retains last-known-good runtime on stale-previous snapshot and recovers cleanly to normal', () => {
     const goodSource = [
       '<slider bind="count" label="Count" min="0" max="50" step="1" initial="5">',
       '',
@@ -169,6 +223,7 @@ describe('PreviewController & structured-samples evaluation', () => {
       const s1 = controller.applyRenderSnapshot(
         makeSnapshot(doc1, goodSource, structuredClone(goodCompiled.document)),
       );
+      expect(s1.renderState).toBe('normal');
       const originalRuntime = s1.runtime!;
       expect(originalRuntime.setParameter('count', 12)).toEqual([]);
 
@@ -181,10 +236,12 @@ describe('PreviewController & structured-samples evaluation', () => {
       };
       const s2 = controller.applyRenderSnapshot(
         makeSnapshot(doc2, '<slider bind="count" {{', null, {
+          renderState: 'stale-previous',
           stale: true,
           diagnostics: [diag],
         }),
       );
+      expect(s2.renderState).toBe('stale-previous');
       expect(s2.stale).toBe(true);
       expect(s2.runtime).toBe(originalRuntime);
       expect(s2.document).toEqual(s1.document);
@@ -200,8 +257,11 @@ describe('PreviewController & structured-samples evaluation', () => {
       if (!recoveredCompiled.ok) return;
 
       const s3 = controller.applyRenderSnapshot(
-        makeSnapshot(doc3, recoveredSource, structuredClone(recoveredCompiled.document)),
+        makeSnapshot(doc3, recoveredSource, structuredClone(recoveredCompiled.document), {
+          renderState: 'normal',
+        }),
       );
+      expect(s3.renderState).toBe('normal');
       expect(s3.stale).toBe(false);
       expect(s3.diagnostics).toEqual([]);
       expect(s3.runtime).toBe(originalRuntime);

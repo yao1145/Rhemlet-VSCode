@@ -246,6 +246,30 @@ describe('core/protocol', () => {
         backend: 'wasm',
       }),
     ).toBe(true);
+    for (const renderState of ['normal', 'recovered', 'stale-previous'] as const) {
+      expect(
+        isHostToWebviewMessage({
+          type: 'renderSnapshot',
+          doc: docA,
+          compiled: { ok: true },
+          source: '# Demo',
+          colorScheme: 'light',
+          locale: 'en',
+          renderState,
+        }),
+      ).toBe(true);
+    }
+    expect(
+      isHostToWebviewMessage({
+        type: 'renderSnapshot',
+        doc: docA,
+        compiled: { ok: true },
+        source: '# Demo',
+        colorScheme: 'light',
+        locale: 'en',
+        renderState: 'invalid-state',
+      }),
+    ).toBe(false);
     expect(isHostToWebviewMessage({ type: 'themeChanged', colorScheme: 'light' })).toBe(true);
     expect(
       isHostToWebviewMessage({
@@ -288,13 +312,26 @@ describe('core/protocol', () => {
     const otherUri: DocumentIdentity = { ...docA, uri: 'file:///workspace/other.reactive.md' };
     const otherInstance: DocumentIdentity = { ...docA, openInstanceId: 'inst-2' };
     const otherConfig: DocumentIdentity = { ...docA, configKey: 'preset=minimal;locale=zh' };
+    const otherHostConfig: DocumentIdentity = { ...docA, hostConfigKey: 'rmd-custom-host' };
 
     expect(sameDocumentSession(docA, newerDoc)).toBe(true);
+    expect(sameDocumentSession(docA, { ...docA, hostConfigKey: '' })).toBe(true);
+    expect(sameDocumentSession(docA, otherHostConfig)).toBe(false);
     expect(sameDocumentSession(docA, otherUri)).toBe(false);
     expect(isExactRevisionMatch(docA, docA)).toBe(true);
     expect(isExactRevisionMatch(docA, newerDoc)).toBe(false);
     expect(isCurrentOrNewerRevision(docA, newerDoc)).toBe(true);
     expect(isCurrentOrNewerRevision(newerDoc, docA)).toBe(false);
+
+    // Valid hostConfigKey shapes vs invalid ones
+    expect(isWorkerRequest({ kind: 'stats', requestId: 'hc-1', doc: otherHostConfig })).toBe(true);
+    expect(
+      isWorkerRequest({
+        kind: 'stats',
+        requestId: 'hc-bad',
+        doc: { ...docA, hostConfigKey: 123 },
+      }),
+    ).toBe(false);
 
     // Valid matching message
     expect(
@@ -313,8 +350,8 @@ describe('core/protocol', () => {
       reason: 'malformed',
     });
 
-    // Wrong URI, wrong openInstanceId, wrong configKey
-    for (const badDoc of [otherUri, otherInstance, otherConfig]) {
+    // Wrong URI, wrong openInstanceId, wrong configKey, wrong hostConfigKey
+    for (const badDoc of [otherUri, otherInstance, otherConfig, otherHostConfig]) {
       expect(
         validateWebviewMessageForIdentity(
           { type: 'stateSnapshot', requestId: 'r1', doc: badDoc, state: {} },

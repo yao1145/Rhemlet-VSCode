@@ -1,6 +1,8 @@
 **
 !dist/**
 dist/**/*.map
+!node_modules/playwright-core/**
+node_modules/playwright-core/types/**
 !syntaxes/**
 !language-configuration.json
 !media/**

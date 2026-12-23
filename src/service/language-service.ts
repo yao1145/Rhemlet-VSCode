@@ -26,7 +26,11 @@ import {
 
 export type LocalDocument = NonNullable<Parameters<typeof localDocumentSymbols>[1]>;
 import { localCompileOptionsKey } from 'reactive-md/compiler/session';
+import { defaultPreset } from 'reactive-md/presets/default';
+import { createLocalConfig } from 'reactive-md/sdk';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
+
+export const DEFAULT_HOST_CONFIG_KEY: string = createLocalConfig({ presets: [defaultPreset] }).key;
 import { buildLineIndex, positionAt, type SourceRange } from '../core/position';
 import {
   isCurrentOrNewerRevision,
@@ -102,6 +106,7 @@ interface WorkspaceConfigEntry {
   readonly config?: LocalConfig;
   readonly compileOptions?: LocalCompileOptions;
   readonly configKey: string;
+  readonly hostConfigKey: string;
 }
 
 interface OpenDocumentState {
@@ -110,6 +115,7 @@ interface OpenDocumentState {
   revision: number;
   workspaceRoot?: string;
   configKey: string;
+  hostConfigKey: string;
   source: string;
   document?: LocalDocument;
   analysis?: AuthorAnalysis;
@@ -268,6 +274,10 @@ export class ReactiveMdLanguageService {
     return this.resolveWorkspaceConfig(uri, explicitRoot)?.configKey ?? this.defaultConfigKey;
   }
 
+  private resolveHostConfigKey(uri: string, explicitRoot?: string): string {
+    return this.resolveWorkspaceConfig(uri, explicitRoot)?.hostConfigKey ?? DEFAULT_HOST_CONFIG_KEY;
+  }
+
   private buildRuntimeOptions(
     uri: string,
     explicitRoot?: string,
@@ -288,6 +298,7 @@ export class ReactiveMdLanguageService {
       openInstanceId: state.openInstanceId,
       revision: state.revision,
       configKey: state.configKey,
+      hostConfigKey: state.hostConfigKey,
     };
   }
 
@@ -382,6 +393,7 @@ export class ReactiveMdLanguageService {
       revision,
       workspaceRoot: normalizedRoot,
       configKey: this.resolveConfigKey(uri, normalizedRoot),
+      hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
       source,
       diagnostics: [],
       rawDiagnostics: [],
@@ -416,7 +428,9 @@ export class ReactiveMdLanguageService {
       existing.workspaceRoot = normalizeRoot(workspaceRoot);
     }
     const nextConfigKey = this.resolveConfigKey(uri, existing.workspaceRoot);
+    const nextHostConfigKey = this.resolveHostConfigKey(uri, existing.workspaceRoot);
     existing.configKey = nextConfigKey;
+    existing.hostConfigKey = nextHostConfigKey;
     existing.revision = revision;
     existing.source = source;
     if (options !== undefined) {
@@ -449,6 +463,7 @@ export class ReactiveMdLanguageService {
       }
     } else {
       const configKey = computeConfigKey(config, compileOptions);
+      const hostConfigKey = config !== undefined ? config.key : DEFAULT_HOST_CONFIG_KEY;
       if (previous && previous.configKey !== configKey) {
         await this.transport.setConfig(previous.configKey, undefined, undefined);
       }
@@ -457,6 +472,7 @@ export class ReactiveMdLanguageService {
         config,
         compileOptions,
         configKey,
+        hostConfigKey,
       });
       await this.transport.setConfig(configKey, config, compileOptions);
     }
@@ -469,10 +485,12 @@ export class ReactiveMdLanguageService {
           : isWithinRoot(state.uri, root);
       if (!matchesRoot) continue;
       const nextConfigKey = this.resolveConfigKey(state.uri, state.workspaceRoot);
-      if (state.configKey !== nextConfigKey) {
+      const nextHostConfigKey = this.resolveHostConfigKey(state.uri, state.workspaceRoot);
+      if (state.configKey !== nextConfigKey || state.hostConfigKey !== nextHostConfigKey) {
         this.transport.cancelDocument(state.uri, state.openInstanceId);
         await this.transport.disposeDocument(state.uri, state.openInstanceId);
         state.configKey = nextConfigKey;
+        state.hostConfigKey = nextHostConfigKey;
         state.analysis = undefined;
         state.document = undefined;
         affected.push(state);
@@ -513,12 +531,14 @@ export class ReactiveMdLanguageService {
           openInstanceId: existing.openInstanceId,
           revision,
           configKey: this.resolveConfigKey(uri, normalizedRoot),
+          hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
         }
       : {
           uri,
           openInstanceId: `transient-${++this.openSeq}`,
           revision,
           configKey: this.resolveConfigKey(uri, normalizedRoot),
+          hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
         };
 
     const runtimeOptions = this.buildRuntimeOptions(uri, normalizedRoot, options ?? existing?.runtimeOptions);
@@ -702,12 +722,14 @@ export class ReactiveMdLanguageService {
           openInstanceId: existing.openInstanceId,
           revision,
           configKey: this.resolveConfigKey(uri, normalizedRoot),
+          hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
         }
       : {
           uri,
           openInstanceId: `transient-${++this.openSeq}`,
           revision,
           configKey: this.resolveConfigKey(uri, normalizedRoot),
+          hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
         };
 
     const runtimeOptions = this.buildRuntimeOptions(uri, normalizedRoot, options ?? existing?.runtimeOptions);
@@ -803,12 +825,14 @@ export class ReactiveMdLanguageService {
           openInstanceId: existing.openInstanceId,
           revision,
           configKey: this.resolveConfigKey(uri, normalizedRoot),
+          hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
         }
       : {
           uri,
           openInstanceId: `transient-${++this.openSeq}`,
           revision,
           configKey: this.resolveConfigKey(uri, normalizedRoot),
+          hostConfigKey: this.resolveHostConfigKey(uri, normalizedRoot),
         };
 
     const runtimeOptions = this.buildRuntimeOptions(uri, normalizedRoot, options ?? existing?.runtimeOptions);

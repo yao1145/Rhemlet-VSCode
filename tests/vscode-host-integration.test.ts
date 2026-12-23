@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -269,7 +269,11 @@ const mock = vi.hoisted(() => {
       errorMessages: [] as string[],
       openDialogResult: undefined as MockUri[] | undefined,
       saveDialogResult: undefined as MockUri | undefined,
+      onShowSaveDialog: undefined as (() => void | Promise<void>) | undefined,
       quickPickResult: undefined as unknown,
+      onPostMessage: undefined as
+        | ((msg: unknown, webview: { receiveMessage(raw: unknown): void }) => void)
+        | undefined,
       createdPanels: [] as Array<{
         viewType: string;
         title: string;
@@ -517,11 +521,15 @@ vi.mock('vscode', () => ({
     showOpenDialog() {
       return Promise.resolve(mock.state.openDialogResult);
     },
-    showSaveDialog() {
-      return Promise.resolve(mock.state.saveDialogResult);
+    async showSaveDialog() {
+      if (mock.state.onShowSaveDialog) {
+        await mock.state.onShowSaveDialog();
+      }
+      return mock.state.saveDialogResult;
     },
-    showQuickPick() {
-      return Promise.resolve(mock.state.quickPickResult);
+    showQuickPick(items?: unknown) {
+      const value = mock.state.quickPickResult;
+      return Promise.resolve(typeof value === 'function' ? value(items) : value);
     },
     async showTextDocument(doc: MockTextDocument) {
       const editor = createMockEditor(doc);
@@ -552,6 +560,7 @@ vi.mock('vscode', () => ({
         },
         postMessage(msg: unknown) {
           webview.postedMessages.push(msg);
+          mock.state.onPostMessage?.(msg, webview);
           return Promise.resolve(true);
         },
         onDidReceiveMessage: recvEmitter.event,
@@ -655,10 +664,12 @@ vi.mock('vscode', () => ({
   },
 }));
 
+import type { RenderSnapshotMessage, RequestStateSnapshotMessage } from '../src/core/protocol';
 import { activate, deactivate } from '../src/extension';
 import { ProjectManager } from '../src/project/project-manager';
 import { readReactiveMdConfig } from '../src/vscode/config';
 import { PreviewManager } from '../src/vscode/preview-manager';
+import { PreviewController } from '../src/webview/preview-controller';
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -717,7 +728,9 @@ describe('VS Code extension host integration', () => {
     mockState.errorMessages = [];
     mockState.openDialogResult = undefined;
     mockState.saveDialogResult = undefined;
+    mockState.onShowSaveDialog = undefined;
     mockState.quickPickResult = undefined;
+    mockState.onPostMessage = undefined;
     mockState.createdPanels = [];
     mockState.untitledSeq = 0;
   });
@@ -1088,5 +1101,254 @@ describe('VS Code extension host integration', () => {
     mockState.errorMessages = [];
     await mockState.commands.get('reactiveMd.reloadProjectExtensions')?.();
     expect(mockState.errorMessages.some((m) => /Restricted Mode/i.test(m))).toBe(true);
+  });
+
+  it('P1-2 + P2-5: exports locked revision consistently with preview stateSnapshot when edited during save dialog', async () => {
+    const docPath = path.join(tmpDir, 'export-lock.reactive.md');
+    const outPath = path.join(tmpDir, 'export-lock.html');
+    const v1Source = [
+      '# Locked Report V1',
+      '',
+      '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="10">',
+      '',
+      'Rate value: {{ rate }}',
+    ].join('\n');
+    const v2Source = [
+      '# Mutated Report V2',
+      '',
+      '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="99">',
+      '',
+      'Rate value: {{ rate }}',
+    ].join('\n');
+
+    const doc = createMockDocument(MockUri.file(docPath), v1Source, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    const editor = createMockEditor(doc);
+    mockState.activeTextEditor = editor;
+    mockState.visibleTextEditors = [editor];
+
+    const controller = new PreviewController();
+    mockState.onPostMessage = (msg, webview) => {
+      if (typeof msg !== 'object' || msg === null) return;
+      const typed = msg as { type?: string };
+      if (typed.type === 'renderSnapshot') {
+        const snapMsg = msg as RenderSnapshotMessage;
+        controller.applyRenderSnapshot(snapMsg);
+        if (snapMsg.doc.revision === 1) {
+          controller.getState().runtime?.setParameter('rate', 42);
+        }
+      } else if (typed.type === 'requestStateSnapshot') {
+        const reply = controller.captureStateSnapshot(msg as RequestStateSnapshotMessage);
+        if (reply) {
+          webview.receiveMessage(reply);
+        }
+      }
+    };
+
+    try {
+      await activate(makeExtensionContext(storageDir) as never);
+      await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+
+      expect(mockState.createdPanels).toHaveLength(1);
+      const panel = mockState.createdPanels[0];
+      panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+      await waitFor(() => controller.getState().runtime !== null);
+
+      const previewDoc = controller.getState().doc!;
+      expect(previewDoc.revision).toBe(1);
+      expect(previewDoc.hostConfigKey).toBeTruthy();
+
+      // Choose "Current Preview Values" in quick pick.
+      mockState.quickPickResult = (items: Array<{ value: string }>) =>
+        items.find((item) => item.value === 'preview');
+      mockState.saveDialogResult = MockUri.file(outPath);
+
+      // Mutate document during showSaveDialog to simulate a race while export dialog is open.
+      mockState.onShowSaveDialog = () => {
+        doc.setText(v2Source, 2);
+        mockState.events.onDidChange.fire({ document: doc });
+      };
+
+      await mockState.commands.get('reactiveMd.exportInteractiveHtml')?.();
+
+      const html = readFileSync(outPath, 'utf8');
+      // Export MUST contain locked V1 content + live preview parameter rate=42 (never V2!).
+      expect(html).toContain('Locked Report V1');
+      expect(html).not.toContain('Mutated Report V2');
+      expect(html).toContain('<span class="local-interpolation">42</span>');
+      expect(mockState.warningMessages.some((m) => /locked revision v1/i.test(m))).toBe(true);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('P2-4: refreshes diagnostics and preview snapshot immediately after enabling project extensions without editing source', async () => {
+    const discountFixtureDir = path.resolve(
+      repoRoot,
+      '..',
+      'ReactiveMD',
+      'examples',
+      'p4-discount-selector',
+    );
+    const pluginDir = path.join(tmpDir, 'plugin', 'discount-selector');
+    mkdirSync(pluginDir, { recursive: true });
+    cpSync(path.join(discountFixtureDir, 'src'), path.join(pluginDir, 'src'), { recursive: true });
+    writeFileSync(
+      path.join(pluginDir, 'index.tsx'),
+      `export { reactPreset as default, reactPreset } from './src/react.js';\n`,
+      'utf8',
+    );
+
+    const docPath = path.join(tmpDir, 'discount.reactive.md');
+    const source = [
+      '# Quote Builder',
+      '',
+      '<discount-selector bind="rate" label="VIP Discount" state-key="vip" initial="15" />',
+      '',
+      'Selected rate: {{ rate }}%',
+    ].join('\n');
+
+    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    const editor = createMockEditor(doc);
+    mockState.activeTextEditor = editor;
+    mockState.visibleTextEditors = [editor];
+
+    await activate(makeExtensionContext(storageDir) as never);
+    await waitFor(() =>
+      (mockState.diagnosticsMap.get(doc.uri.toString()) ?? []).some(
+        (d) => d.code === 'local.component.unknown',
+      ),
+    );
+
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    const panel = mockState.createdPanels[0];
+    panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      panel.webview.postedMessages.some(
+        (m) => (m as { type?: string }).type === 'renderSnapshot',
+      ),
+    );
+
+    const beforeSnapshot = [...panel.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(
+      (beforeSnapshot.diagnostics ?? []).some(
+        (d) => (d as { code?: string }).code === 'local.component.unknown',
+      ),
+    ).toBe(true);
+
+    // Clear recorded messages and enable project extensions WITHOUT editing `doc`.
+    panel.webview.postedMessages.length = 0;
+    await mockState.commands.get('reactiveMd.enableProjectExtensions')?.();
+
+    await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString()) ?? []).length === 0);
+    expect(mockState.diagnosticsMap.get(doc.uri.toString())).toEqual([]);
+
+    // Rebuilt webview must receive a fresh snapshot with zero unknown-component errors.
+    panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      panel.webview.postedMessages.some(
+        (m) => (m as { type?: string }).type === 'renderSnapshot',
+      ),
+    );
+    const afterSnapshot = [...panel.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(afterSnapshot.renderState).toBe('normal');
+    expect(afterSnapshot.stale).toBe(false);
+    expect(
+      (afterSnapshot.diagnostics ?? []).some(
+        (d) => (d as { code?: string }).code === 'local.component.unknown',
+      ),
+    ).toBe(false);
+    expect(afterSnapshot.doc.hostConfigKey).not.toBe(beforeSnapshot.doc.hostConfigKey);
+  }, 120_000);
+
+  it('P2-6: transitions preview renderState consistently across recovered -> normal -> stale-previous -> reopen recovered', async () => {
+    const docPath = path.join(tmpDir, 'render-state.reactive.md');
+    const broken = [
+      '# Broken Panel',
+      '',
+      '<panel title="Open Panel">',
+      'Inside panel',
+    ].join('\n');
+    const fixed = [
+      '# Fixed Panel',
+      '',
+      '<panel title="Open Panel">',
+      'Inside panel',
+      '</panel>',
+    ].join('\n');
+
+    const doc = createMockDocument(MockUri.file(docPath), broken, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    const editor = createMockEditor(doc);
+    mockState.activeTextEditor = editor;
+    mockState.visibleTextEditors = [editor];
+
+    await activate(makeExtensionContext(storageDir) as never);
+    await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString())?.length ?? 0) > 0);
+
+    // 1. Opening a broken doc yields 'recovered' (NOT 'normal').
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    const panel1 = mockState.createdPanels[0];
+    panel1.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      panel1.webview.postedMessages.some((m) => (m as { type?: string }).type === 'renderSnapshot'),
+    );
+    const initialMsg = [...panel1.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(initialMsg.renderState).toBe('recovered');
+    expect(initialMsg.stale).toBe(false);
+
+    // 2. Fixing it yields 'normal'.
+    doc.setText(fixed, 2);
+    mockState.events.onDidChange.fire({ document: doc });
+    await waitFor(() =>
+      panel1.webview.postedMessages.some(
+        (m) =>
+          (m as { type?: string }).type === 'renderSnapshot' &&
+          (m as RenderSnapshotMessage).doc.revision === 2,
+      ),
+    );
+    const fixedMsg = [...panel1.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(fixedMsg.renderState).toBe('normal');
+    expect(fixedMsg.stale).toBe(false);
+
+    // 3. Breaking it during a live edit after a valid preview yields 'stale-previous'.
+    doc.setText(broken, 3);
+    mockState.events.onDidChange.fire({ document: doc });
+    await waitFor(() =>
+      panel1.webview.postedMessages.some(
+        (m) =>
+          (m as { type?: string }).type === 'renderSnapshot' &&
+          (m as RenderSnapshotMessage).doc.revision === 3,
+      ),
+    );
+    const staleMsg = [...panel1.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(staleMsg.renderState).toBe('stale-previous');
+    expect(staleMsg.stale).toBe(true);
+
+    // 4. Closing and reopening preview on the broken doc yields 'recovered' again (never silent 'normal').
+    panel1.dispose();
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    expect(mockState.createdPanels).toHaveLength(2);
+    const panel2 = mockState.createdPanels[1];
+    panel2.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      panel2.webview.postedMessages.some((m) => (m as { type?: string }).type === 'renderSnapshot'),
+    );
+    const reopenMsg = [...panel2.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(reopenMsg.renderState).toBe('recovered');
+    expect(reopenMsg.stale).toBe(false);
   });
 });

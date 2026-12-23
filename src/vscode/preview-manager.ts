@@ -10,10 +10,13 @@ import type { LocalDocument } from 'reactive-md';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
 import type { SourceRange } from '../core/position';
 import {
+  isExactRevisionMatch,
   isWebviewToHostMessage,
+  sameDocumentSession,
   validateWebviewMessageForIdentity,
   type DocumentIdentity,
   type HostToWebviewMessage,
+  type PreviewRenderState,
   type ResolvedCompilerBackend,
   type StateSnapshotMessage,
 } from '../core/protocol';
@@ -29,14 +32,37 @@ interface PendingStateRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-interface PreviewRenderPayload {
+export interface PreviewSnapshotInput {
   readonly doc: DocumentIdentity;
   readonly compiled: unknown;
   readonly source: string;
+  readonly renderState?: PreviewRenderState;
   readonly stale?: boolean;
   readonly diagnostics?: readonly UnifiedDiagnostic[];
   readonly backend?: ResolvedCompilerBackend;
   readonly timingMs?: number;
+}
+
+interface PreviewRenderPayload extends PreviewSnapshotInput {
+  readonly renderState: PreviewRenderState;
+  readonly stale: boolean;
+}
+
+export function computePreviewRenderState(options: {
+  readonly hasDocument: boolean;
+  readonly hasErrors: boolean;
+  readonly hasPreviousValidPreview: boolean;
+}): PreviewRenderState {
+  if (!options.hasDocument) {
+    return 'stale-previous';
+  }
+  if (!options.hasErrors) {
+    return 'normal';
+  }
+  if (options.hasPreviousValidPreview) {
+    return 'stale-previous';
+  }
+  return 'recovered';
 }
 
 interface PreviewPanelEntry {
@@ -46,6 +72,7 @@ interface PreviewPanelEntry {
   readonly disposables: vscode.Disposable[];
   workspaceRoot?: string;
   ready: boolean;
+  hasValidPreview: boolean;
   lastSnapshot?: PreviewRenderPayload;
   activeDoc?: DocumentIdentity;
   projectScriptPath?: string;
@@ -141,6 +168,30 @@ export class PreviewManager implements vscode.Disposable {
     return this.panels.get(key)?.activeDoc;
   }
 
+  hasValidPreview(uri: vscode.Uri | string): boolean {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    return this.panels.get(key)?.hasValidPreview ?? false;
+  }
+
+  getRenderState(uri: vscode.Uri | string): PreviewRenderState | undefined {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    return this.panels.get(key)?.lastSnapshot?.renderState;
+  }
+
+  private applySnapshotToEntry(entry: PreviewPanelEntry, payload: PreviewSnapshotInput): void {
+    if (entry.activeDoc && !sameDocumentSession(entry.activeDoc, payload.doc)) {
+      entry.hasValidPreview = false;
+    }
+    const effectiveRenderState: PreviewRenderState =
+      payload.renderState ?? (payload.stale ? 'stale-previous' : 'normal');
+    entry.lastSnapshot = {
+      ...payload,
+      renderState: effectiveRenderState,
+      stale: effectiveRenderState === 'stale-previous',
+    };
+    entry.activeDoc = payload.doc;
+  }
+
   private resolveProjectScriptPath(documentUri: vscode.Uri, workspaceRoot?: string): string | undefined {
     const cfg = readReactiveMdConfig(documentUri);
     if (!cfg.isTrusted || !cfg.projectExtensions.enabled || !workspaceRoot) {
@@ -210,6 +261,7 @@ export class PreviewManager implements vscode.Disposable {
       : 'ReactiveMD Preview';
 
     entry.ready = false;
+    entry.hasValidPreview = false;
     // Note: preview.js MUST load before projectScriptUri so globalThis.__RMD_WEBVIEW_MODULES__
     // is already installed when the project host bundle runs.
     webview.html = buildPreviewWebviewHtml({
@@ -246,7 +298,9 @@ export class PreviewManager implements vscode.Disposable {
 
   private postSnapshot(entry: PreviewPanelEntry, payload: PreviewRenderPayload): void {
     const cfg = readReactiveMdConfig(entry.documentUri);
-    const assetUris = payload.stale ? {} : this.buildAssetUriMap(entry, payload.compiled);
+    const effectiveRenderState: PreviewRenderState = payload.renderState;
+    const isStale = effectiveRenderState === 'stale-previous';
+    const assetUris = isStale ? {} : this.buildAssetUriMap(entry, payload.compiled);
 
     const message: HostToWebviewMessage & { readonly assetUris?: Readonly<Record<string, string>> } = {
       type: 'renderSnapshot',
@@ -255,12 +309,17 @@ export class PreviewManager implements vscode.Disposable {
       source: payload.source,
       colorScheme: cfg.colorScheme,
       locale: cfg.locale,
-      ...(payload.stale === undefined ? {} : { stale: payload.stale }),
+      stale: isStale,
+      renderState: effectiveRenderState,
       ...(payload.diagnostics ? { diagnostics: payload.diagnostics } : {}),
       ...(payload.backend ? { backend: payload.backend } : {}),
       ...(payload.timingMs === undefined ? {} : { timingMs: payload.timingMs }),
       assetUris,
     };
+
+    if (effectiveRenderState === 'normal' && isCompiledLocalDocument(payload.compiled)) {
+      entry.hasValidPreview = true;
+    }
 
     void entry.panel.webview.postMessage(message);
   }
@@ -268,14 +327,13 @@ export class PreviewManager implements vscode.Disposable {
   openOrReveal(
     document: vscode.TextDocument,
     viewColumn: vscode.ViewColumn,
-    initialSnapshot?: PreviewRenderPayload,
+    initialSnapshot?: PreviewSnapshotInput,
   ): vscode.WebviewPanel {
     const uriString = document.uri.toString();
     const existing = this.panels.get(uriString);
     if (existing) {
       if (initialSnapshot) {
-        existing.lastSnapshot = initialSnapshot;
-        existing.activeDoc = initialSnapshot.doc;
+        this.applySnapshotToEntry(existing, initialSnapshot);
       }
       existing.panel.reveal(viewColumn, true);
       if (existing.ready && existing.lastSnapshot) {
@@ -312,12 +370,14 @@ export class PreviewManager implements vscode.Disposable {
       disposables: [],
       workspaceRoot,
       ready: false,
-      ...(initialSnapshot
-        ? { lastSnapshot: initialSnapshot, activeDoc: initialSnapshot.doc }
-        : {}),
+      hasValidPreview: false,
       projectScriptPath,
       pendingStateRequests: new Map(),
     };
+
+    if (initialSnapshot) {
+      this.applySnapshotToEntry(entry, initialSnapshot);
+    }
 
     entry.disposables.push(
       panel.webview.onDidReceiveMessage((raw: unknown) => {
@@ -371,12 +431,7 @@ export class PreviewManager implements vscode.Disposable {
       case 'stateSnapshot': {
         const pending = entry.pendingStateRequests.get(message.requestId);
         if (!pending) return;
-        if (
-          message.doc.revision !== pending.expectedDoc.revision ||
-          message.doc.configKey !== pending.expectedDoc.configKey ||
-          message.doc.openInstanceId !== pending.expectedDoc.openInstanceId ||
-          message.doc.uri !== pending.expectedDoc.uri
-        ) {
+        if (!isExactRevisionMatch(pending.expectedDoc, message.doc)) {
           return;
         }
         clearTimeout(pending.timer);
@@ -409,16 +464,15 @@ export class PreviewManager implements vscode.Disposable {
     editor.revealRange(new vscode.Range(startPos, endPos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   }
 
-  updateSnapshot(uri: vscode.Uri | string, payload: PreviewRenderPayload): void {
+  updateSnapshot(uri: vscode.Uri | string, payload: PreviewSnapshotInput): void {
     const key = typeof uri === 'string' ? uri : uri.toString();
     const entry = this.panels.get(key);
     if (!entry) return;
 
-    entry.lastSnapshot = payload;
-    entry.activeDoc = payload.doc;
+    this.applySnapshotToEntry(entry, payload);
 
-    if (entry.ready) {
-      this.postSnapshot(entry, payload);
+    if (entry.ready && entry.lastSnapshot) {
+      this.postSnapshot(entry, entry.lastSnapshot);
     }
   }
 

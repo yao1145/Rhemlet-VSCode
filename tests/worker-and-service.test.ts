@@ -5,14 +5,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { createLocalRuntime } from 'reactive-md';
+import { localCompileOptionsKey } from 'reactive-md/compiler/session';
+import { minimalPreset } from 'reactive-md/presets/minimal';
+import { createReactHost } from 'reactive-md/react';
 import {
+  createLocalConfig,
   LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
   LOCAL_SDK_VERSION,
   negotiateLocalDocumentExpressions,
 } from 'reactive-md/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DocumentIdentity, WorkerResponse } from '../src/core/protocol';
-import { ReactiveMdLanguageService } from '../src/service/language-service';
+import {
+  DEFAULT_HOST_CONFIG_KEY,
+  ReactiveMdLanguageService,
+} from '../src/service/language-service';
 import {
   createInProcessTransport,
   WorkerClient,
@@ -407,6 +414,48 @@ if (parentPort) {
       expect(stats.activeSessions).toBe(0);
 
       await service.dispose();
+    });
+
+    it('separates doc.configKey and doc.hostConfigKey matching createReactHost().config.key and custom project config', async () => {
+      const defaultHostKey = createReactHost().config.key;
+      expect(DEFAULT_HOST_CONFIG_KEY).toBe(defaultHostKey);
+
+      const handler = createWorkerMessageHandler();
+      const service = new ReactiveMdLanguageService({
+        transport: createInProcessTransport(handler),
+      });
+      try {
+        const defaultUri = 'file:///workspace/default-host/doc.reactive.md';
+        const defaultRes = await service.openDocument(
+          defaultUri,
+          '<number bind="n" label="N" initial="1">',
+          1,
+        );
+        expect(defaultRes.accepted).toBe(true);
+        expect(defaultRes.doc.configKey).toBe(localCompileOptionsKey({}));
+        expect(defaultRes.doc.hostConfigKey).toBe(defaultHostKey);
+
+        const customRoot = 'file:///workspace/custom-host';
+        const customUri = `${customRoot}/doc.reactive.md`;
+        const customConfig = createLocalConfig({ presets: [minimalPreset] });
+        expect(customConfig.key).not.toBe(defaultHostKey);
+
+        await service.setWorkspaceConfig(customRoot, customConfig);
+        const customRes = await service.openDocument(
+          customUri,
+          '# Custom host doc',
+          1,
+          customRoot,
+        );
+        expect(customRes.accepted).toBe(true);
+        expect(customRes.doc.configKey).toBe(
+          localCompileOptionsKey({ config: customConfig, hostComponents: undefined }),
+        );
+        expect(customRes.doc.hostConfigKey).toBe(customConfig.key);
+        expect(service.getDocument(customUri)?.doc.hostConfigKey).toBe(customConfig.key);
+      } finally {
+        await service.dispose();
+      }
     });
   });
 

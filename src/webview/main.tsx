@@ -222,22 +222,38 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
 
   const hasRenderable = state.document !== null && state.runtime !== null;
   const activeReactConfig = projectHost?.reactConfig;
-  const showStaleBanner = state.stale && hasRenderable;
+  const showStaleBanner = state.renderState === 'stale-previous' && hasRenderable;
+  const showRecoveredBanner = state.renderState === 'recovered' && hasRenderable;
   const showHostNotice = projectScriptNotice !== null;
 
   return (
     <div
       className="rmd-vscode-root"
       data-rmd-color-scheme={state.colorScheme}
+      data-rmd-render-state={state.renderState}
     >
-      {(showStaleBanner || showHostNotice) && (
+      {(showStaleBanner || showRecoveredBanner || showHostNotice) && (
         <aside className="rmd-vscode-banner-stack" aria-live="polite">
+          {showRecoveredBanner && (
+            <div className="rmd-vscode-banner rmd-vscode-banner--recovered" role="status">
+              <div className="rmd-vscode-banner-title">
+                {state.locale === 'zh'
+                  ? '恢复预览 — 源文件包含错误'
+                  : 'Recovered preview — source contains errors'}
+              </div>
+              <DiagnosticList
+                diagnostics={state.diagnostics}
+                doc={state.doc}
+                onNavigate={handleDiagnosticNavigate}
+              />
+            </div>
+          )}
           {showStaleBanner && (
             <div className="rmd-vscode-banner rmd-vscode-banner--stale" role="status">
               <div className="rmd-vscode-banner-title">
                 {state.locale === 'zh'
-                  ? '源文件存在编译错误，当前显示上一份可用预览。'
-                  : 'Source has compile errors — showing the last valid preview.'}
+                  ? '正在显示上次有效预览 — 源文件包含错误'
+                  : 'Showing last valid preview — source contains errors'}
               </div>
               <DiagnosticList
                 diagnostics={state.diagnostics}

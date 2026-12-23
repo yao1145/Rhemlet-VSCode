@@ -244,12 +244,19 @@ function main() {
   }
 
   // 2. Check no unwanted directories or source maps are packed.
+  // Only the pure-JS cross-platform `playwright-core` PDF driver is allowed under node_modules/.
   const unwantedFiles = [];
   const forbiddenPattern = new RegExp(`^(?:extension/)?(?:${FORBIDDEN_TOP_LEVEL_DIRS.map((d) => d.replace('.', '\\.')).join('|')})(?:/|$)`);
   for (const name of entryNames) {
+    if (name.startsWith('extension/node_modules/playwright-core/')) {
+      continue;
+    }
     if (forbiddenPattern.test(name) || name.endsWith('.map')) {
       unwantedFiles.push(name);
     }
+  }
+  if (!entryNames.has('extension/node_modules/playwright-core/package.json')) {
+    failures.push('Missing bundled PDF driver in VSIX: extension/node_modules/playwright-core/package.json');
   }
   if (unwantedFiles.length > 0) {
     failures.push(

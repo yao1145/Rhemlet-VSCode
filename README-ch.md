@@ -83,17 +83,23 @@
 
 ## PDF 导出环境
 
-PDF 导出通过 `reactive-md/pdf` 渲染静态视图，并在执行时按需检测 Playwright 与 Chromium：
+扩展内置 `playwright-core`，通过 `reactive-md/pdf` 渲染静态文档视图：
 
-1. **使用 Playwright / Chromium**：安装 `playwright` 及其 Chromium 浏览器（例如执行 `npx playwright install chromium`），或在受信任工作区中通过 `reactiveMd.pdf.executablePath` 指定本地 Chrome / Chromium 路径。
-2. **无浏览器依赖路径**：先运行 `ReactiveMD: Export Static HTML`，再在浏览器中打开静态 HTML 并打印为 PDF。
+1. **自动检测本地浏览器**：自动使用系统已安装的 Google Chrome、Microsoft Edge 或 Chromium，在受限模式下同样可用。
+2. **Playwright Chromium**：若本机没有 Chromium 系浏览器，可运行 `npx playwright install chromium`。
+3. **自定义浏览器路径（受信任工作区）**：通过 `reactiveMd.pdf.executablePath` 指定特定的 Chrome 或 Chromium 可执行文件。
+4. **浏览器打印**：运行 `ReactiveMD: Export Static HTML`，在任意浏览器中打开导出文件并打印为 PDF（`Ctrl+P` / `Cmd+P`）。
+
+## 项目扩展
+
+受信任工作区可显式启用 `plugin/`、`theme/` 目录或自定义入口模块（`reactiveMd.projectExtensions.extensionsEntry`）中的本地插件与主题。为保持 VSIX 单包且跨平台，受信任工作区会从项目的 `node_modules` 解析 `vite`（`^8.0.0`），使用前请执行 `npm install -D vite`。
 
 ## 已知限制
 
 - 面向桌面版 VS Code（`^1.96.0`，Node `>=22.12.0`），支持本地文件和手动设为 `ReactiveMD` 语言的未保存缓冲区。
-- PDF 导出依赖按需检测的 Playwright / Chromium 环境；交互式与静态 HTML 导出无外部浏览器依赖。
+- PDF 导出需要本地 Chrome、Edge 或 Chromium（或执行 `npx playwright install chromium`）；交互式与静态 HTML 导出无外部浏览器依赖。
 - CSV 与 JSON 导入生成的是文档内快照，原数据文件后续修改需要重新导入。
-- 项目扩展仅在受信任工作区且用户显式开启 `reactiveMd.projectExtensions.enabled` 后加载。
+- 项目扩展仅在受信任工作区且用户显式开启 `reactiveMd.projectExtensions.enabled` 后加载，并从工作区 `node_modules` 解析 `vite`（`^8.0.0`）。
 
 ## 问题反馈
 

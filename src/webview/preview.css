@@ -25,7 +25,7 @@ body {
   padding: 16px 24px 48px;
 }
 
-/* Status banners (only rendered when stale or project host notice is active) */
+/* Status banners (only rendered when recovered, stale-previous, or project host notice is active) */
 .rmd-vscode-banner-stack {
   position: sticky;
   top: 0;
@@ -44,6 +44,16 @@ body {
   font-size: 12.5px;
   line-height: 1.45;
   border: 1px solid transparent;
+}
+
+.rmd-vscode-banner--recovered {
+  border-color: var(--vscode-charts-orange, #d97706);
+  background-color: color-mix(
+    in srgb,
+    var(--vscode-charts-orange, #d97706) 14%,
+    var(--vscode-editorWidget-background, #fef3c7)
+  );
+  color: var(--vscode-editor-foreground, #1f2328);
 }
 
 .rmd-vscode-banner--stale {

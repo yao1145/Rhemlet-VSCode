@@ -15,7 +15,10 @@ export interface DocumentIdentity {
   readonly openInstanceId: string;
   readonly revision: number;
   readonly configKey: string;
+  readonly hostConfigKey?: string;
 }
+
+export type PreviewRenderState = 'normal' | 'recovered' | 'stale-previous';
 
 export type CompilerBackendPreference = 'auto' | 'wasm' | 'js';
 export type ResolvedCompilerBackend = 'wasm' | 'js';
@@ -60,7 +63,8 @@ export function isDocumentIdentity(value: unknown): value is DocumentIdentity {
     isNonEmptyString(value.uri) &&
     isNonEmptyString(value.openInstanceId) &&
     isNonNegativeSafeInt(value.revision) &&
-    typeof value.configKey === 'string'
+    typeof value.configKey === 'string' &&
+    (value.hostConfigKey === undefined || typeof value.hostConfigKey === 'string')
   );
 }
 
@@ -77,7 +81,8 @@ export function sameDocumentSession(a: DocumentIdentity, b: DocumentIdentity): b
   return (
     a.uri === b.uri &&
     a.openInstanceId === b.openInstanceId &&
-    a.configKey === b.configKey
+    a.configKey === b.configKey &&
+    (a.hostConfigKey ?? '') === (b.hostConfigKey ?? '')
   );
 }
 
@@ -338,6 +343,7 @@ export interface RenderSnapshotMessage {
   readonly colorScheme: PreviewColorScheme;
   readonly locale: PreviewLocale;
   readonly stale?: boolean;
+  readonly renderState?: PreviewRenderState;
   readonly diagnostics?: readonly unknown[];
   readonly backend?: ResolvedCompilerBackend;
   readonly timingMs?: number;
@@ -431,6 +437,10 @@ export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMe
         (value.colorScheme === 'light' || value.colorScheme === 'dark') &&
         (value.locale === 'en' || value.locale === 'zh') &&
         (value.stale === undefined || typeof value.stale === 'boolean') &&
+        (value.renderState === undefined ||
+          value.renderState === 'normal' ||
+          value.renderState === 'recovered' ||
+          value.renderState === 'stale-previous') &&
         (value.diagnostics === undefined || Array.isArray(value.diagnostics)) &&
         (value.backend === undefined || value.backend === 'wasm' || value.backend === 'js') &&
         (value.timingMs === undefined || isFiniteNumber(value.timingMs)) &&

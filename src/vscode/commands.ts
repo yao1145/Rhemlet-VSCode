@@ -4,12 +4,18 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import {
+  isExactRevisionMatch,
+  type DocumentIdentity,
+  type PreviewRenderState,
+} from '../core/protocol';
 import { collectDocumentAssetRefs } from '../export/asset-collector';
 import {
   exportDocumentToHtml,
-  type ExportHtmlStateSnapshot,
+  type ExportProjectHost,
   type HtmlExportMode,
   type HtmlStateSource,
+  type PreviewStateSnapshot,
 } from '../export/html-exporter';
 import {
   exportDocumentToPdf,
@@ -19,15 +25,97 @@ import type {
   ProjectManager,
   WorkspaceProjectState,
 } from '../project/project-manager';
-import type { ReactiveMdLanguageService } from '../service/language-service';
+import {
+  DEFAULT_HOST_CONFIG_KEY,
+  type DocumentAnalysisOutcome,
+  type ReactiveMdLanguageService,
+} from '../service/language-service';
 import {
   buildWorkspaceProjectConfig,
   readReactiveMdConfig,
   resolveWorkspaceRoot,
   toWorkerRuntimeOptions,
+  type ReactiveMdConfig,
 } from './config';
-import type { PreviewManager } from './preview-manager';
+import { computePreviewRenderState, type PreviewManager } from './preview-manager';
 import { isReactiveMdDocument, syncDiagnostics } from './providers';
+
+export interface PublishAnalysisTarget {
+  readonly diagnostics: vscode.DiagnosticCollection;
+  readonly previewManager: PreviewManager;
+}
+
+export function publishAnalysisOutcome(
+  deps: PublishAnalysisTarget,
+  document: vscode.TextDocument,
+  outcome: DocumentAnalysisOutcome,
+): PreviewRenderState | undefined {
+  if (!outcome.accepted) return undefined;
+
+  const uriString = document.uri.toString();
+  syncDiagnostics(deps.diagnostics, document, outcome.diagnostics);
+
+  const hasErrors = outcome.diagnostics.some((d) => d.severity === 'error');
+  const renderState = computePreviewRenderState({
+    hasDocument: Boolean(outcome.document),
+    hasErrors,
+    hasPreviousValidPreview: deps.previewManager.hasValidPreview(uriString),
+  });
+  const backend =
+    outcome.stats?.backend === 'wasm' || outcome.stats?.backend === 'js'
+      ? outcome.stats.backend
+      : undefined;
+
+  deps.previewManager.updateSnapshot(uriString, {
+    doc: outcome.doc,
+    compiled: outcome.document ?? null,
+    source: document.getText(),
+    renderState,
+    stale: renderState === 'stale-previous',
+    diagnostics: outcome.diagnostics,
+    backend,
+    timingMs: outcome.timingMs,
+  });
+
+  return renderState;
+}
+
+export function publishWorkspaceConfigOutcomes(
+  deps: PublishAnalysisTarget & { readonly outputChannel: vscode.OutputChannel },
+  outcomes: readonly DocumentAnalysisOutcome[],
+): void {
+  const openByUri = new Map<string, vscode.TextDocument>();
+  for (const doc of vscode.workspace.textDocuments) {
+    if (isReactiveMdDocument(doc)) {
+      openByUri.set(doc.uri.toString(), doc);
+    }
+  }
+  for (const outcome of outcomes) {
+    if (!outcome.accepted) {
+      if (outcome.error) {
+        deps.outputChannel.appendLine(
+          `[analyze error] ${outcome.doc.uri}: [${outcome.error.code}] ${outcome.error.message}`,
+        );
+      }
+      continue;
+    }
+    const matchingDoc = openByUri.get(outcome.doc.uri);
+    if (!matchingDoc) continue;
+    publishAnalysisOutcome(deps, matchingDoc, outcome);
+  }
+}
+
+interface LockedExportSnapshot {
+  readonly document: vscode.TextDocument;
+  readonly uri: string;
+  readonly source: string;
+  readonly version: number;
+  readonly doc: DocumentIdentity;
+  readonly workspaceRoot?: string;
+  readonly projectHost?: ExportProjectHost;
+  readonly cfg: ReactiveMdConfig;
+  readonly title: string;
+}
 
 export interface CommandDependencies {
   readonly context: vscode.ExtensionContext;
@@ -117,7 +205,7 @@ async function resolveTargetWorkspaceFolder(): Promise<vscode.WorkspaceFolder | 
 async function ensureDocumentAnalyzed(
   deps: CommandDependencies,
   document: vscode.TextDocument,
-): Promise<void> {
+): Promise<DocumentAnalysisOutcome> {
   const cfg = readReactiveMdConfig(document.uri);
   const workspaceRoot = resolveWorkspaceRoot(document.uri);
   const uriString = document.uri.toString();
@@ -137,29 +225,74 @@ async function ensureDocumentAnalyzed(
         workspaceRoot,
         toWorkerRuntimeOptions(cfg),
       );
-  if (outcome.accepted) {
-    syncDiagnostics(deps.diagnostics, document, outcome.diagnostics);
-    deps.previewManager.updateSnapshot(uriString, {
-      doc: outcome.doc,
-      compiled: outcome.document ?? null,
-      source: document.getText(),
-      stale: !outcome.document,
-      diagnostics: outcome.diagnostics,
-      backend: outcome.stats?.backend === 'wasm' || outcome.stats?.backend === 'js'
-        ? outcome.stats.backend
-        : undefined,
-      timingMs: outcome.timingMs,
-    });
+  if (!outcome.accepted) {
+    if (outcome.error) {
+      deps.outputChannel.appendLine(
+        `[analyze error] ${uriString}: [${outcome.error.code}] ${outcome.error.message}`,
+      );
+    }
+    return outcome;
   }
+  publishAnalysisOutcome(deps, document, outcome);
+  return outcome;
+}
+
+async function captureLockedExportSnapshot(
+  deps: CommandDependencies,
+  document: vscode.TextDocument,
+): Promise<{ ok: true; locked: LockedExportSnapshot } | { ok: false; error: string }> {
+  const cfg = readReactiveMdConfig(document.uri);
+  const workspaceRoot = resolveWorkspaceRoot(document.uri);
+  const uriString = document.uri.toString();
+  const existing = deps.languageService.getDocument(uriString);
+
+  if (
+    !existing ||
+    existing.doc.revision !== document.version ||
+    existing.source !== document.getText() ||
+    existing.document === undefined
+  ) {
+    await ensureDocumentAnalyzed(deps, document);
+  }
+
+  const version = document.version;
+  const source = document.getText();
+  const snap = deps.languageService.getDocument(uriString);
+  if (!snap || snap.doc.revision !== version) {
+    return {
+      ok: false,
+      error: `Document analysis is not up to date (expected rev ${version}, got ${snap ? `rev ${snap.doc.revision}` : 'none'}). Wait for compilation to finish and try again.`,
+    };
+  }
+
+  const projectHost =
+    cfg.isTrusted && cfg.projectExtensions.enabled && workspaceRoot
+      ? deps.projectManager.getProjectHost(workspaceRoot)
+      : undefined;
+
+  return {
+    ok: true,
+    locked: {
+      document,
+      uri: uriString,
+      source,
+      version,
+      doc: snap.doc,
+      ...(workspaceRoot ? { workspaceRoot } : {}),
+      ...(projectHost ? { projectHost } : {}),
+      cfg,
+      title: getBaseFileName(document),
+    },
+  };
 }
 
 async function resolveExportBaseDir(
   deps: CommandDependencies,
-  document: vscode.TextDocument,
+  locked: LockedExportSnapshot,
 ): Promise<{ baseDir?: string; allowedRoots?: readonly string[]; cancelled: boolean }> {
-  const workspaceRoot = resolveWorkspaceRoot(document.uri);
-  if (document.uri.scheme === 'file') {
-    const baseDir = path.dirname(document.uri.fsPath);
+  const workspaceRoot = locked.workspaceRoot;
+  if (locked.document.uri.scheme === 'file') {
+    const baseDir = path.dirname(locked.document.uri.fsPath);
     return {
       baseDir,
       allowedRoots: workspaceRoot ? [workspaceRoot, baseDir] : [baseDir],
@@ -168,7 +301,7 @@ async function resolveExportBaseDir(
   }
 
   // Untitled document: check if local relative assets exist.
-  const snap = deps.languageService.getDocument(document.uri.toString());
+  const snap = deps.languageService.getDocument(locked.uri);
   const refs = snap?.document ? collectDocumentAssetRefs(snap.document) : [];
   if (refs.length === 0) {
     return {
@@ -197,22 +330,20 @@ async function resolveExportBaseDir(
 
 async function resolveExportState(
   deps: CommandDependencies,
-  document: vscode.TextDocument,
+  locked: LockedExportSnapshot,
 ): Promise<
   | {
       cancelled: false;
       stateSource: HtmlStateSource;
-      stateSnapshot?: ExportHtmlStateSnapshot;
+      stateSnapshot?: PreviewStateSnapshot;
     }
   | { cancelled: true }
   | { cancelled: false; error: string }
 > {
-  const uriString = document.uri.toString();
-  const cfg = readReactiveMdConfig(document.uri);
-  const previewOpen = deps.previewManager.hasOpenPreview(uriString);
+  const previewOpen = deps.previewManager.hasOpenPreview(locked.uri);
 
   if (!previewOpen) {
-    if (cfg.exportDefaultStateSource === 'preview') {
+    if (locked.cfg.exportDefaultStateSource === 'preview') {
       void vscode.window.showInformationMessage(
         'ReactiveMD preview is not open; exporting with document initial values.',
       );
@@ -221,7 +352,7 @@ async function resolveExportState(
   }
 
   const items: Array<{ label: string; description: string; value: HtmlStateSource }> =
-    cfg.exportDefaultStateSource === 'preview'
+    locked.cfg.exportDefaultStateSource === 'preview'
       ? [
           {
             label: 'Current Preview Values',
@@ -257,17 +388,22 @@ async function resolveExportState(
     return { cancelled: false, stateSource: 'initial' };
   }
 
-  const expectedDoc =
-    deps.previewManager.getActiveDoc(uriString) ??
-    deps.languageService.getDocument(uriString)?.doc;
-  if (!expectedDoc) {
+  const activePreviewDoc = deps.previewManager.getActiveDoc(locked.uri);
+  const previewRenderState = deps.previewManager.getRenderState(locked.uri);
+  if (!activePreviewDoc || !isExactRevisionMatch(locked.doc, activePreviewDoc)) {
     return {
       cancelled: false,
-      error: 'Unable to determine active document identity for preview state snapshot.',
+      error: `Preview is out of sync with the document (expected rev ${locked.version}, preview is ${activePreviewDoc ? `rev ${activePreviewDoc.revision}` : 'not ready'}). Wait for clean compilation and try again.`,
+    };
+  }
+  if (previewRenderState === 'stale-previous' || previewRenderState === 'recovered') {
+    return {
+      cancelled: false,
+      error: `Preview is currently in "${previewRenderState}" state due to compilation errors. Fix the errors and wait for a clean compilation before exporting preview values.`,
     };
   }
 
-  const snap = await deps.previewManager.requestStateSnapshot(uriString, expectedDoc);
+  const snap = await deps.previewManager.requestStateSnapshot(locked.uri, locked.doc);
   if (!snap) {
     return {
       cancelled: false,
@@ -275,21 +411,38 @@ async function resolveExportState(
     };
   }
 
-  const workspaceRoot = resolveWorkspaceRoot(document.uri);
-  const projectHost = workspaceRoot ? deps.projectManager.getProjectHost(workspaceRoot) : undefined;
-  const activeConfigKey = projectHost?.host.config.key ?? expectedDoc.configKey;
+  const expectedHostConfigKey =
+    locked.doc.hostConfigKey ?? locked.projectHost?.host.config.key ?? DEFAULT_HOST_CONFIG_KEY;
+  const actualHostConfigKey = snap.doc.hostConfigKey ?? DEFAULT_HOST_CONFIG_KEY;
+
+  if (
+    snap.doc.revision !== locked.version ||
+    snap.doc.configKey !== locked.doc.configKey ||
+    actualHostConfigKey !== expectedHostConfigKey
+  ) {
+    return {
+      cancelled: false,
+      error: `Preview state snapshot identity mismatch (expected rev ${locked.version} / compileOptions ${locked.doc.configKey} / host ${expectedHostConfigKey}, got rev ${snap.doc.revision} / compileOptions ${snap.doc.configKey} / host ${actualHostConfigKey}).`,
+    };
+  }
 
   return {
     cancelled: false,
     stateSource: 'preview',
     stateSnapshot: {
-      stateFile: snap.state.stateFile,
-      ...(snap.state.macroState !== undefined ? { macroState: snap.state.macroState } : {}),
-      ...(snap.state.componentState !== undefined ? { componentState: snap.state.componentState } : {}),
-      expectedRevision: expectedDoc.revision,
+      stateFile: snap.state.stateFile as PreviewStateSnapshot['stateFile'],
+      ...(snap.state.macroState !== undefined
+        ? { macroState: snap.state.macroState as PreviewStateSnapshot['macroState'] }
+        : {}),
+      ...(snap.state.componentState !== undefined
+        ? { componentState: snap.state.componentState as PreviewStateSnapshot['componentState'] }
+        : {}),
+      expectedRevision: locked.version,
       actualRevision: snap.doc.revision,
-      expectedConfigKey: activeConfigKey,
-      actualConfigKey: snap.doc.configKey,
+      expectedCompileOptionsKey: locked.doc.configKey,
+      actualCompileOptionsKey: snap.doc.configKey,
+      expectedHostConfigKey,
+      actualHostConfigKey,
     },
   };
 }
@@ -301,23 +454,28 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
     return;
   }
 
-  const cfg = readReactiveMdConfig(document.uri);
-  const baseInfo = await resolveExportBaseDir(deps, document);
+  const lockedResult = await captureLockedExportSnapshot(deps, document);
+  if (!lockedResult.ok) {
+    void vscode.window.showErrorMessage(`ReactiveMD export failed: ${lockedResult.error}`);
+    return;
+  }
+  const locked = lockedResult.locked;
+
+  const baseInfo = await resolveExportBaseDir(deps, locked);
   if (baseInfo.cancelled) return;
 
-  const stateChoice = await resolveExportState(deps, document);
+  const stateChoice = await resolveExportState(deps, locked);
   if (stateChoice.cancelled) return;
   if ('error' in stateChoice) {
     void vscode.window.showErrorMessage(`ReactiveMD export failed: ${stateChoice.error}`);
     return;
   }
 
-  const defaultBase = getBaseFileName(document);
   const defaultDir =
     baseInfo.baseDir ??
-    (document.uri.scheme === 'file' ? path.dirname(document.uri.fsPath) : undefined);
+    (locked.document.uri.scheme === 'file' ? path.dirname(locked.document.uri.fsPath) : undefined);
   const defaultUri = defaultDir
-    ? vscode.Uri.file(path.join(defaultDir, `${defaultBase}.html`))
+    ? vscode.Uri.file(path.join(defaultDir, `${locked.title}.html`))
     : undefined;
 
   const saveUri = await vscode.window.showSaveDialog({
@@ -327,26 +485,26 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
   });
   if (!saveUri) return;
 
-  const workspaceRoot = resolveWorkspaceRoot(document.uri);
-  const projectHost =
-    cfg.isTrusted && cfg.projectExtensions.enabled && workspaceRoot
-      ? deps.projectManager.getProjectHost(workspaceRoot)
-      : undefined;
+  if (document.version !== locked.version) {
+    const notice = `Document changed during export (rev ${locked.version} → rev ${document.version}); exported locked revision v${locked.version} consistently.`;
+    deps.outputChannel.appendLine(`[export] ${notice}`);
+    void vscode.window.showWarningMessage(notice);
+  }
 
   try {
     const result = await exportDocumentToHtml({
-      source: document.getText(),
+      source: locked.source,
       mode,
-      title: defaultBase,
+      title: locked.title,
       ...(baseInfo.baseDir ? { baseDir: baseInfo.baseDir } : {}),
       ...(baseInfo.allowedRoots ? { allowedRoots: baseInfo.allowedRoots } : {}),
-      assets: cfg.exportAssets,
-      locale: cfg.locale,
-      colorScheme: cfg.colorScheme,
+      assets: locked.cfg.exportAssets,
+      locale: locked.cfg.locale,
+      colorScheme: locked.cfg.colorScheme,
       extensionAssetsDir: path.join(deps.context.extensionPath, 'dist', 'assets'),
       stateSource: stateChoice.stateSource,
       ...(stateChoice.stateSnapshot ? { stateSnapshot: stateChoice.stateSnapshot } : {}),
-      ...(projectHost ? { projectHost } : {}),
+      ...(locked.projectHost ? { projectHost: locked.projectHost } : {}),
       outputPath: saveUri.fsPath,
     });
 
@@ -387,25 +545,32 @@ async function runOpenPreview(
   }
 
   await ensureDocumentAnalyzed(deps, document);
-  const snap = deps.languageService.getDocument(document.uri.toString());
-  deps.previewManager.openOrReveal(
-    document,
-    viewColumn,
-    snap
-      ? {
+  const uriString = document.uri.toString();
+  const snap = deps.languageService.getDocument(uriString);
+  const initialSnapshot = snap
+    ? (() => {
+        const hasErrors = snap.diagnostics.some((d) => d.severity === 'error');
+        const renderState = computePreviewRenderState({
+          hasDocument: Boolean(snap.document),
+          hasErrors,
+          hasPreviousValidPreview: deps.previewManager.hasValidPreview(uriString),
+        });
+        return {
           doc: snap.doc,
           compiled: snap.document ?? null,
           source: snap.source,
-          stale: !snap.document,
+          renderState,
+          stale: renderState === 'stale-previous',
           diagnostics: snap.diagnostics,
           backend:
             snap.stats?.backend === 'wasm' || snap.stats?.backend === 'js'
               ? snap.stats.backend
               : undefined,
           timingMs: snap.stats?.lastCompileMs,
-        }
-      : undefined,
-  );
+        };
+      })()
+    : undefined;
+  deps.previewManager.openOrReveal(document, viewColumn, initialSnapshot);
 }
 
 async function runImportDataset(deps: CommandDependencies): Promise<void> {
@@ -456,11 +621,17 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
     return;
   }
 
-  const cfg = readReactiveMdConfig(document.uri);
-  const isTrusted = vscode.workspace.isTrusted === true;
-  const executablePath = isTrusted ? cfg.pdfExecutablePath : undefined;
+  const lockedResult = await captureLockedExportSnapshot(deps, document);
+  if (!lockedResult.ok) {
+    void vscode.window.showErrorMessage(`ReactiveMD PDF export failed: ${lockedResult.error}`);
+    return;
+  }
+  const locked = lockedResult.locked;
 
-  if (cfg.pdfExecutableBlockedByTrust) {
+  const isTrusted = vscode.workspace.isTrusted === true;
+  const executablePath = isTrusted ? locked.cfg.pdfExecutablePath : undefined;
+
+  if (locked.cfg.pdfExecutableBlockedByTrust) {
     deps.outputChannel.appendLine(
       '[pdf] Custom reactiveMd.pdf.executablePath ignored because this workspace is in Restricted Mode.',
     );
@@ -469,6 +640,7 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
   const capability = await probePdfCapability({
     isTrusted,
     executablePath,
+    ...(locked.workspaceRoot ? { workspaceRoot: locked.workspaceRoot } : {}),
   });
 
   if (!capability.available) {
@@ -490,22 +662,21 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
     return;
   }
 
-  const baseInfo = await resolveExportBaseDir(deps, document);
+  const baseInfo = await resolveExportBaseDir(deps, locked);
   if (baseInfo.cancelled) return;
 
-  const stateChoice = await resolveExportState(deps, document);
+  const stateChoice = await resolveExportState(deps, locked);
   if (stateChoice.cancelled) return;
   if ('error' in stateChoice) {
     void vscode.window.showErrorMessage(`ReactiveMD PDF export failed: ${stateChoice.error}`);
     return;
   }
 
-  const defaultBase = getBaseFileName(document);
   const defaultDir =
     baseInfo.baseDir ??
-    (document.uri.scheme === 'file' ? path.dirname(document.uri.fsPath) : undefined);
+    (locked.document.uri.scheme === 'file' ? path.dirname(locked.document.uri.fsPath) : undefined);
   const defaultUri = defaultDir
-    ? vscode.Uri.file(path.join(defaultDir, `${defaultBase}.pdf`))
+    ? vscode.Uri.file(path.join(defaultDir, `${locked.title}.pdf`))
     : undefined;
 
   const saveUri = await vscode.window.showSaveDialog({
@@ -515,28 +686,29 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
   });
   if (!saveUri) return;
 
-  const workspaceRoot = resolveWorkspaceRoot(document.uri);
-  const projectHost =
-    isTrusted && cfg.projectExtensions.enabled && workspaceRoot
-      ? deps.projectManager.getProjectHost(workspaceRoot)
-      : undefined;
+  if (document.version !== locked.version) {
+    const notice = `Document changed during PDF export (rev ${locked.version} → rev ${document.version}); exported locked revision v${locked.version} consistently.`;
+    deps.outputChannel.appendLine(`[pdf] ${notice}`);
+    void vscode.window.showWarningMessage(notice);
+  }
 
   try {
     const result = await exportDocumentToPdf({
-      source: document.getText(),
-      title: defaultBase,
+      source: locked.source,
+      title: locked.title,
       isTrusted,
       ...(executablePath ? { executablePath } : {}),
-      format: cfg.pdfFormat,
+      ...(locked.workspaceRoot ? { workspaceRoot: locked.workspaceRoot } : {}),
+      format: locked.cfg.pdfFormat,
       ...(baseInfo.baseDir ? { baseDir: baseInfo.baseDir } : {}),
       ...(baseInfo.allowedRoots ? { allowedRoots: baseInfo.allowedRoots } : {}),
-      assets: cfg.exportAssets,
-      locale: cfg.locale,
-      colorScheme: cfg.colorScheme,
+      assets: locked.cfg.exportAssets,
+      locale: locked.cfg.locale,
+      colorScheme: locked.cfg.colorScheme,
       extensionAssetsDir: path.join(deps.context.extensionPath, 'dist', 'assets'),
       stateSource: stateChoice.stateSource,
       ...(stateChoice.stateSnapshot ? { stateSnapshot: stateChoice.stateSnapshot } : {}),
-      ...(projectHost ? { projectHost } : {}),
+      ...(locked.projectHost ? { projectHost: locked.projectHost } : {}),
       outputPath: saveUri.fsPath,
     });
 
@@ -572,10 +744,11 @@ async function applyProjectStateToServices(
   for (const line of formatProjectStateSummary(state)) {
     deps.outputChannel.appendLine(line);
   }
-  await deps.languageService.setWorkspaceConfig(
+  const outcomes = await deps.languageService.setWorkspaceConfig(
     root,
     state.active?.host.config,
   );
+  publishWorkspaceConfigOutcomes(deps, outcomes);
   deps.previewManager.refreshProjectRoot(root);
   deps.onProjectConfigChanged?.(root, state);
 }

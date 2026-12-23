@@ -3,8 +3,10 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/pr
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { build as viteBuild } from 'vite';
 import { compileLocal, createLocalRuntime, createLocalStateFile } from 'reactive-md';
 import { createReactHost } from 'reactive-md/react';
+import type { LocalViteApi } from 'reactive-md/build';
 import {
   collectDocumentAssetRefs,
   collectInlineExportAssets,
@@ -23,6 +25,9 @@ import {
   probePdfCapability,
 } from '../src/export/pdf-exporter';
 import { ProjectManager } from '../src/project/project-manager';
+import { ReactiveMdLanguageService } from '../src/service/language-service';
+import { createInProcessTransport } from '../src/service/worker-client';
+import { createWorkerMessageHandler } from '../src/worker/analysis-worker';
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 const STRUCTURED_SAMPLES_PATH = path.resolve(
@@ -129,74 +134,137 @@ describe('HTML exporter (interactive & static)', () => {
     expect(files.sort()).toEqual(['interactive.html', 'static.html']);
   });
 
-  it('exports custom preview snapshot (threshold = 30) and rejects revision/configKey mismatches', async () => {
+  it('exports custom preview snapshot (threshold = 30) using real language service identities and rejects mismatches', async () => {
     const source = await readFile(STRUCTURED_SAMPLES_PATH, 'utf8');
     const defaultHost = createReactHost();
-    const compiled = compileLocal(source, {
-      config: defaultHost.config,
-      strict: true,
-      sourcePhase: 'final',
-    });
-    expect(compiled.ok).toBe(true);
-    if (!compiled.ok) return;
-
-    const runtime = createLocalRuntime(compiled.document);
-    runtime.setParameter('threshold', 30);
-    const snapshotState = createLocalStateFile(compiled.document, runtime.getParameters());
-    runtime.dispose();
-
-    const exported = await exportDocumentToHtml({
-      source,
-      mode: 'static',
-      title: 'Snapshot Export',
-      stateSource: 'preview',
-      stateSnapshot: {
-        stateFile: snapshotState,
-        expectedRevision: 7,
-        actualRevision: 7,
-        expectedConfigKey: defaultHost.config.key,
-        actualConfigKey: defaultHost.config.key,
-      },
+    const service = new ReactiveMdLanguageService({
+      transport: createInProcessTransport(createWorkerMessageHandler()),
     });
 
-    expect(exported.stateSource).toBe('preview');
-    expect(exported.state.parameters.threshold).toBe(30);
-    expect(exported.html).toContain('Mean: 30');
-    expect(exported.html).not.toContain('Mean: 25');
+    try {
+      const outcome = await service.openDocument(
+        'file:///workspace/structured-samples.reactive.md',
+        source,
+        7,
+      );
+      expect(outcome.accepted).toBe(true);
+      const doc = outcome.doc;
+      expect(doc.configKey).not.toBe(doc.hostConfigKey);
+      expect(doc.hostConfigKey).toBe(defaultHost.config.key);
 
-    // Revision mismatch must reject cleanly.
-    await expect(
-      exportDocumentToHtml({
+      const compiled = compileLocal(source, {
+        config: defaultHost.config,
+        strict: true,
+        sourcePhase: 'final',
+      });
+      expect(compiled.ok).toBe(true);
+      if (!compiled.ok) return;
+
+      const runtime = createLocalRuntime(compiled.document);
+      runtime.setParameter('threshold', 30);
+      const snapshotState = createLocalStateFile(compiled.document, runtime.getParameters());
+      runtime.dispose();
+      const hostConfigKey = doc.hostConfigKey!;
+
+      const exported = await exportDocumentToHtml({
         source,
         mode: 'static',
-        title: 'Stale Revision',
+        title: 'Snapshot Export',
         stateSource: 'preview',
         stateSnapshot: {
           stateFile: snapshotState,
-          expectedRevision: 8,
-          actualRevision: 7,
-          expectedConfigKey: defaultHost.config.key,
-          actualConfigKey: defaultHost.config.key,
+          expectedRevision: doc.revision,
+          actualRevision: doc.revision,
+          expectedCompileOptionsKey: doc.configKey,
+          actualCompileOptionsKey: doc.configKey,
+          expectedHostConfigKey: hostConfigKey,
+          actualHostConfigKey: hostConfigKey,
         },
-      }),
-    ).rejects.toBeInstanceOf(ExportStateMismatchError);
+      });
 
-    // Config key mismatch must reject cleanly.
-    await expect(
-      exportDocumentToHtml({
-        source,
-        mode: 'static',
-        title: 'Wrong Config',
-        stateSource: 'preview',
-        stateSnapshot: {
-          stateFile: snapshotState,
-          expectedRevision: 7,
-          actualRevision: 7,
-          expectedConfigKey: defaultHost.config.key,
-          actualConfigKey: 'stale-config-key',
-        },
-      }),
-    ).rejects.toBeInstanceOf(ExportStateMismatchError);
+      expect(exported.stateSource).toBe('preview');
+      expect(exported.state.parameters.threshold).toBe(30);
+      expect(exported.html).toContain('Mean: 30');
+      expect(exported.html).not.toContain('Mean: 25');
+
+      // Revision mismatch must reject cleanly.
+      await expect(
+        exportDocumentToHtml({
+          source,
+          mode: 'static',
+          title: 'Stale Revision',
+          stateSource: 'preview',
+          stateSnapshot: {
+            stateFile: snapshotState,
+            expectedRevision: doc.revision + 1,
+            actualRevision: doc.revision,
+            expectedCompileOptionsKey: doc.configKey,
+            actualCompileOptionsKey: doc.configKey,
+            expectedHostConfigKey: hostConfigKey,
+            actualHostConfigKey: hostConfigKey,
+          },
+        }),
+      ).rejects.toBeInstanceOf(ExportStateMismatchError);
+
+      // Compile options key mismatch must reject cleanly.
+      await expect(
+        exportDocumentToHtml({
+          source,
+          mode: 'static',
+          title: 'Wrong Compile Options',
+          stateSource: 'preview',
+          stateSnapshot: {
+            stateFile: snapshotState,
+            expectedRevision: doc.revision,
+            actualRevision: doc.revision,
+            expectedCompileOptionsKey: doc.configKey,
+            actualCompileOptionsKey: 'stale-compile-options-key',
+            expectedHostConfigKey: hostConfigKey,
+            actualHostConfigKey: hostConfigKey,
+          },
+        }),
+      ).rejects.toBeInstanceOf(ExportStateMismatchError);
+
+      // Host config key mismatch must reject cleanly.
+      await expect(
+        exportDocumentToHtml({
+          source,
+          mode: 'static',
+          title: 'Wrong Host Config',
+          stateSource: 'preview',
+          stateSnapshot: {
+            stateFile: snapshotState,
+            expectedRevision: doc.revision,
+            actualRevision: doc.revision,
+            expectedCompileOptionsKey: doc.configKey,
+            actualCompileOptionsKey: doc.configKey,
+            expectedHostConfigKey: hostConfigKey,
+            actualHostConfigKey: 'rmd-stale-host-config',
+          },
+        }),
+      ).rejects.toBeInstanceOf(ExportStateMismatchError);
+
+      // Snapshot host config key differing from active export host must reject cleanly.
+      await expect(
+        exportDocumentToHtml({
+          source,
+          mode: 'static',
+          title: 'Mismatched Active Host',
+          stateSource: 'preview',
+          stateSnapshot: {
+            stateFile: snapshotState,
+            expectedRevision: doc.revision,
+            actualRevision: doc.revision,
+            expectedCompileOptionsKey: doc.configKey,
+            actualCompileOptionsKey: doc.configKey,
+            expectedHostConfigKey: 'rmd-other-host-config',
+            actualHostConfigKey: 'rmd-other-host-config',
+          },
+        }),
+      ).rejects.toBeInstanceOf(ExportStateMismatchError);
+    } finally {
+      await service.dispose();
+    }
   });
 
   it('throws ExportCompileError when strict final compilation fails', async () => {
@@ -323,11 +391,16 @@ describe('PDF capability probe & export', () => {
     ).rejects.toBeInstanceOf(PdfUnavailableError);
   });
 
-  it('exports real PDF when Chromium is installed, or returns clean guidance otherwise', async () => {
+  it('resolves bundled playwright-core, detects local Chromium browser, and exports valid %PDF- output', async () => {
     const probe = await probePdfCapability({ isTrusted: true });
+    expect(probe.playwrightInstalled).toBe(true);
     const source = await readFile(STRUCTURED_SAMPLES_PATH, 'utf8');
 
     if (probe.available) {
+      expect(probe.chromiumAvailable).toBe(true);
+      expect(probe.executablePath).toBeTruthy();
+      expect(fs.existsSync(probe.executablePath!)).toBe(true);
+
       const outDir = await makeTempDir('rmd-pdf-');
       const pdfPath = path.join(outDir, 'report.pdf');
       const result = await exportDocumentToPdf({
@@ -338,12 +411,12 @@ describe('PDF capability probe & export', () => {
         format: 'A4',
       });
       expect(result.bytes.byteLength).toBeGreaterThan(1000);
-      expect(Buffer.from(result.bytes.subarray(0, 4)).toString('ascii')).toBe('%PDF');
+      expect(Buffer.from(result.bytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
       expect((await readdir(outDir)).filter((f) => f.includes('.rmd-tmp-'))).toEqual([]);
     } else {
-      expect(probe.guidance?.installPlaywright).toBeTruthy();
-      expect(probe.guidance?.installChromium).toBeTruthy();
-      expect(probe.guidance?.fallbackInstructions).toBeTruthy();
+      expect(probe.guidance?.installPlaywright).toContain('playwright-core');
+      expect(probe.guidance?.installChromium).toContain('chromium');
+      expect(probe.guidance?.fallbackInstructions).toContain('Static HTML');
       await expect(
         exportDocumentToPdf({
           source,
@@ -546,6 +619,117 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
       expect(
         state.active?.capabilities.components.some((c) => c.name === 'discount-selector'),
       ).toBe(true);
+    } finally {
+      await manager.dispose();
+    }
+  }, 120_000);
+
+  it('discards stale overlapping builds and prevents disabled workspaces from resurrecting (P2-7)', async () => {
+    const root = await makeTempDir('rmd-proj-race-');
+    const cacheDir = await makeTempDir('rmd-proj-race-cache-');
+    await cp(path.join(DISCOUNT_FIXTURE_DIR, 'src'), path.join(root, 'src'), { recursive: true });
+    await writeFile(
+      path.join(root, 'entry-a.ts'),
+      [
+        `import { createReactHost } from 'reactive-md/react';`,
+        `import { reactPreset } from './src/react.js';`,
+        `export const host = createReactHost({ presets: ['default', reactPreset] });`,
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await writeFile(
+      path.join(root, 'entry-b.ts'),
+      [
+        `import { createReactHost } from 'reactive-md/react';`,
+        `export const host = createReactHost({ presets: ['default'] });`,
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const createGate = () => {
+      let release!: () => void;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    };
+
+    const createGatedVite = (gate: Promise<void>, onEnter?: () => void): LocalViteApi => ({
+      build: async (config) => {
+        onEnter?.();
+        await gate;
+        return viteBuild(config as Parameters<typeof viteBuild>[0]);
+      },
+    });
+
+    const manager = new ProjectManager({ cacheDir });
+    try {
+      // Scenario 1: Slow Build A starts -> Fast Build B completes -> Slow Build A finishes later.
+      const gateA = createGate();
+      let enteredA!: () => void;
+      const aEntered = new Promise<void>((resolve) => {
+        enteredA = resolve;
+      });
+
+      const promiseA = manager.loadWorkspace({
+        root,
+        isTrusted: true,
+        enabled: true,
+        extensionsEntry: 'entry-a.ts',
+        vite: createGatedVite(gateA.promise, enteredA),
+      });
+      await aEntered;
+
+      const stateB = await manager.loadWorkspace({
+        root,
+        isTrusted: true,
+        enabled: true,
+        extensionsEntry: 'entry-b.ts',
+        vite: { build: (config) => viteBuild(config as Parameters<typeof viteBuild>[0]) },
+      });
+      expect(stateB.status).toBe('active');
+      expect(stateB.active?.capabilities.components.some((c) => c.name === 'discount-selector')).toBe(false);
+      const configKeyB = stateB.active!.configKey;
+
+      gateA.release();
+      const resultA = await promiseA;
+
+      const afterRace = manager.getState(root);
+      expect(afterRace?.status).toBe('active');
+      expect(afterRace?.active?.configKey).toBe(configKeyB);
+      expect(afterRace?.active?.capabilities.components.some((c) => c.name === 'discount-selector')).toBe(false);
+      expect(resultA.active?.configKey).toBe(configKeyB);
+
+      // Scenario 2: Slow Build C starts -> disable(root) completes -> Slow Build C finishes later.
+      const gateC = createGate();
+      let enteredC!: () => void;
+      const cEntered = new Promise<void>((resolve) => {
+        enteredC = resolve;
+      });
+
+      const promiseC = manager.loadWorkspace({
+        root,
+        isTrusted: true,
+        enabled: true,
+        extensionsEntry: 'entry-a.ts',
+        vite: createGatedVite(gateC.promise, enteredC),
+      });
+      await cEntered;
+
+      const disabled = await manager.disable(root);
+      expect(disabled.status).toBe('disabled');
+      expect(disabled.active).toBeUndefined();
+
+      gateC.release();
+      const resultC = await promiseC;
+
+      const finalState = manager.getState(root);
+      expect(finalState?.status).toBe('disabled');
+      expect(finalState?.active).toBeUndefined();
+      expect(resultC.status).toBe('disabled');
+      expect(resultC.active).toBeUndefined();
     } finally {
       await manager.dispose();
     }
