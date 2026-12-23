@@ -1,0 +1,100 @@
+# ReactiveMD for VS Code
+
+[English](README.md) · **中文**
+
+在 VS Code 中直接编写、诊断、预览和导出可离线交互的 `.reactive.md` 文档。扩展内置 ReactiveMD Wasm V3 编译器、JavaScript 回退后端、离线预览运行时与独立 HTML 导出器，安装 VSIX 后即可使用，无需在文档目录中安装项目依赖。
+
+## 快速开始
+
+1. 在 VS Code 中打开一个空目录，新建 `demo.reactive.md`。
+2. 粘贴以下示例：
+
+   ```markdown
+   # 费用估算
+
+   <slider bind="units" label="数量" initial="10" min="1" max="50" step="1">
+   <number bind="unitPrice" label="单价" initial="20">
+
+   合计：**{{ units * unitPrice }}**
+   ```
+
+3. 点击编辑器标题栏的 **Open Preview to the Side** 图标（或运行 `ReactiveMD: Open Preview to the Side`）。
+4. 拖动滑块并修改正文，预览会实时刷新并保留兼容的输入值。
+5. 将 `{{ units }}` 改为 `{{ unit }}`，在 **问题（Problems）** 面板查看诊断定位，改回 `{{ units }}` 后诊断自动清空。
+6. 运行 `ReactiveMD: Export Interactive HTML` 导出单文件 HTML。断开网络后在任意浏览器打开导出文件，控件和公式均可正常离线交互。
+
+## 主要功能
+
+- **独立的 `.reactive.md` 语言支持**：TextMate 语法高亮覆盖组件标签、属性、`{{ ... }}` 插值、LaTeX 公式（`$...$`、`$$...$$`）与代码围栏。普通 `.md` 文件继续保持 VS Code 原有 Markdown 关联。
+- **Wasm V3 增量分析与 JS 回退**：每份打开的文档在独立分析线程中维护专属会话，优先使用内置 Wasm V3 编译器；Wasm 不可用或将 `reactiveMd.compiler.backend` 设为 `"js"` 时自动回退到 JavaScript。
+- **实时分栏预览**：基于 `reactive-md/react` 渲染文档，编辑源码时保留兼容的控件状态，支持编辑器与预览双向块定位；当当前修订存在阻断性错误时明确标注保留的旧画面。
+- **CSV / JSON 数据导入**：运行 `ReactiveMD: Import CSV / JSON Dataset`，将本地 CSV 或 JSON 文件转换为带类型的 `<dataset>` 与 `<data-table>` 快照，并在新建的未保存缓冲区中打开。
+- **诊断与源码导航**：合并作者分析与严格编译诊断，按 UTF-16 半开区间映射 LF、CRLF、CR、中文和 emoji 代理对，保留宏 `definition` / `use` 关联位置，并提供补全、签名提示、重命名、快速修复与格式化。
+- **离线导出**：导出独立的交互式 HTML、静态 HTML 和按需 PDF，默认使用文档初值，也可在快照修订与当前缓冲区匹配时使用预览值。
+- **按需启用的项目扩展**：在受信任工作区中可显式启用 `plugin/`、`theme/` 或自定义入口模块中的本地组件与主题，并按工作区根目录隔离配置。
+
+## 命令列表
+
+| 命令 ID | 显示名称 | 可用条件 |
+| --- | --- | --- |
+| `reactiveMd.openPreviewToSide` | ReactiveMD: Open Preview to the Side | 当前编辑器语言为 `reactive-md`（含标题栏图标） |
+| `reactiveMd.openPreview` | ReactiveMD: Open Preview | 当前编辑器语言为 `reactive-md` |
+| `reactiveMd.importDataset` | ReactiveMD: Import CSV / JSON Dataset | 始终可用 |
+| `reactiveMd.exportInteractiveHtml` | ReactiveMD: Export Interactive HTML | 当前编辑器语言为 `reactive-md` |
+| `reactiveMd.exportStaticHtml` | ReactiveMD: Export Static HTML | 当前编辑器语言为 `reactive-md` |
+| `reactiveMd.exportPdf` | ReactiveMD: Export PDF | 当前编辑器语言为 `reactive-md` |
+| `reactiveMd.enableProjectExtensions` | ReactiveMD: Enable Project Extensions | 受信任工作区 |
+| `reactiveMd.disableProjectExtensions` | ReactiveMD: Disable Project Extensions | 始终可用 |
+| `reactiveMd.reloadProjectExtensions` | ReactiveMD: Reload Project Extensions | 受信任工作区 |
+| `reactiveMd.showRuntimeInfo` | ReactiveMD: Show Compiler & Session Info | 始终可用 |
+
+## 设置项
+
+| 设置键 | 类型 / 可选值 | 默认值 | 作用域 | 说明 |
+| --- | --- | --- | --- | --- |
+| `reactiveMd.compiler.backend` | `"auto"` \| `"wasm"` \| `"js"` | `"auto"` | 用户 / 工作区 | 编译器后端偏好。`"auto"` 优先使用 Wasm V3，不可用时回退到 JavaScript。 |
+| `reactiveMd.preview.colorScheme` | `"auto"` \| `"light"` \| `"dark"` | `"auto"` | 用户 / 工作区 | 预览 Webview 的配色方案。 |
+| `reactiveMd.preview.locale` | `"auto"` \| `"en"` \| `"zh"` | `"auto"` | 用户 / 工作区 | 内置控件与诊断信息的界面语言。 |
+| `reactiveMd.preview.syncScroll` | `boolean` | `true` | 用户 / 工作区 | 同步编辑器光标/滚动位置与预览块。 |
+| `reactiveMd.export.defaultStateSource` | `"initial"` \| `"preview"` | `"initial"` | 用户 / 工作区 | 导出 HTML 或 PDF 时默认使用的状态来源。 |
+| `reactiveMd.export.assets` | `"inline"` \| `"omit"` | `"inline"` | 用户 / 工作区 | HTML 导出时对本地光栅图片资源的处理方式。 |
+| `reactiveMd.pdf.format` | `"A4"` \| `"Letter"` | `"A4"` | 用户 / 工作区 | PDF 导出的纸张规格。 |
+| `reactiveMd.pdf.executablePath` | `string` | `""` | 资源（受限） | 可选的 Chromium/Chrome 可执行文件路径。受限模式下忽略。 |
+| `reactiveMd.projectExtensions.enabled` | `boolean` | `false` | 资源（受限） | 启用工作区本地插件与主题。需在受信任工作区中使用。 |
+| `reactiveMd.projectExtensions.pluginDir` | `string` | `"plugin"` | 资源（受限） | 本地插件相对目录。受限模式下忽略。 |
+| `reactiveMd.projectExtensions.themeDir` | `string` | `"theme"` | 资源（受限） | 本地主题相对目录。受限模式下忽略。 |
+| `reactiveMd.projectExtensions.extensionsEntry` | `string` | `""` | 资源（受限） | 可选的项目扩展入口模块相对路径。受限模式下忽略。 |
+| `reactiveMd.projectExtensions.defaultPreset` | `"default"` \| `"minimal"` \| `"none"` | `"default"` | 资源 | 编译项目文档时使用的内置 ReactiveMD 预设。 |
+
+## 安全与工作区信任
+
+预览 Webview 启用严格的 CSP（`default-src 'none'`、`connect-src 'none'`、基于 nonce 的脚本放行），并对所有来自 Webview 的消息核验文档 URI、打开实例 ID、配置键和修订号。
+
+本地图片解析仅接受允许根目录内经过魔数校验的相对 PNG、JPEG、GIF、WebP 文件。路径穿越（`..`）、反斜杠、绝对路径、盘符、远程 URL、控制字符、SVG（含伪装扩展名的 SVG 内容）以及指向根目录外的符号链接均会被拒绝。单文件上限 8 MiB，总预算上限 24 MiB，数量上限 64。
+
+| 能力 | 受限模式（Restricted Mode） | 受信任工作区（Trusted Mode） |
+| --- | --- | --- |
+| 编辑、语法高亮、诊断与补全 | 可用 | 可用 |
+| 使用内置组件的实时分栏预览 | 可用 | 可用 |
+| CSV / JSON 数据集导入 | 可用 | 可用 |
+| 交互式 HTML 与静态 HTML 导出 | 可用 | 可用 |
+| 工作区项目扩展（`plugin/`、`theme/`、入口模块） | 禁用 | 可用（需显式开启） |
+| 自定义 PDF 浏览器路径（`reactiveMd.pdf.executablePath`） | 禁用 | 可用 |
+
+## PDF 导出环境
+
+PDF 导出通过 `reactive-md/pdf` 渲染静态视图，并在执行时按需检测 Playwright 与 Chromium：
+
+1. **使用 Playwright / Chromium**：安装 `playwright` 及其 Chromium 浏览器（例如执行 `npx playwright install chromium`），或在受信任工作区中通过 `reactiveMd.pdf.executablePath` 指定本地 Chrome / Chromium 路径。
+2. **无浏览器依赖路径**：先运行 `ReactiveMD: Export Static HTML`，再在浏览器中打开静态 HTML 并打印为 PDF。
+
+## 已知限制
+
+- 面向桌面版 VS Code（`^1.96.0`，Node `>=22.12.0`），支持本地文件和手动设为 `ReactiveMD` 语言的未保存缓冲区。
+- PDF 导出依赖按需检测的 Playwright / Chromium 环境；交互式与静态 HTML 导出无外部浏览器依赖。
+- CSV 与 JSON 导入生成的是文档内快照，原数据文件后续修改需要重新导入。
+- 项目扩展仅在受信任工作区且用户显式开启 `reactiveMd.projectExtensions.enabled` 后加载。
+
+## 问题反馈
+
+使用问题、语法异常或功能建议请提交至 [github.com/yao1145/ReactiveMD/issues](https://github.com/yao1145/ReactiveMD/issues)。

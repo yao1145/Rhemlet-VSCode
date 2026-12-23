@@ -1,0 +1,379 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { compileLocal, createLocalRuntime } from 'reactive-md';
+import { renderLocalStaticDocument } from 'reactive-md/react/server';
+import {
+  PreviewController,
+  createAssetResolvers,
+  findBestSourceElement,
+} from '../src/webview/preview-controller';
+import {
+  REQUIRED_WEBVIEW_MODULE_KEYS,
+  installWebviewModuleBridge,
+} from '../src/webview/project-bridge';
+import type { DocumentIdentity, RenderSnapshotMessage } from '../src/core/protocol';
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(testDir, '..');
+const samplesPath = path.resolve(
+  repoRoot,
+  '..',
+  'ReactiveMD',
+  'examples',
+  'local',
+  'structured-samples.reactive.md',
+);
+
+function makeDocIdentity(overrides: Partial<DocumentIdentity> = {}): DocumentIdentity {
+  return {
+    uri: 'file:///workspace/sample.reactive.md',
+    openInstanceId: 'open-1',
+    revision: 1,
+    configKey: 'default',
+    ...overrides,
+  };
+}
+
+function makeSnapshot(
+  doc: DocumentIdentity,
+  source: string,
+  compiled: unknown,
+  extra: Partial<RenderSnapshotMessage> = {},
+): RenderSnapshotMessage {
+  return {
+    type: 'renderSnapshot',
+    doc,
+    source,
+    compiled,
+    colorScheme: 'light',
+    locale: 'en',
+    ...extra,
+  };
+}
+
+describe('PreviewController & structured-samples evaluation', () => {
+  it.each([
+    ['structuredClone', (doc: unknown) => structuredClone(doc)],
+    ['JSON round-trip', (doc: unknown) => JSON.parse(JSON.stringify(doc))],
+  ])(
+    'evaluates structured-samples.reactive.md accurately after %s',
+    (_label, roundTrip) => {
+      const source = readFileSync(samplesPath, 'utf8');
+      const compiled = compileLocal(source);
+      expect(compiled.ok).toBe(true);
+      if (!compiled.ok) return;
+
+      const transferred = roundTrip(compiled.document);
+      const controller = new PreviewController();
+      try {
+        const docId = makeDocIdentity({ uri: 'file:///workspace/structured-samples.reactive.md' });
+        const state = controller.applyRenderSnapshot(makeSnapshot(docId, source, transferred));
+        const runtime = state.runtime;
+        expect(runtime).not.toBeNull();
+        if (!runtime) return;
+
+        const keptIds = () => runtime.evaluate("map(kept, item['id'])") as string[];
+        const meanValue = () => {
+          const kept = keptIds();
+          return kept.length > 0 ? runtime.evaluate('average(values)') : null;
+        };
+
+        // Initial threshold = 20
+        expect(runtime.getParameter('threshold')).toBe(20);
+        expect(keptIds()).toEqual(['B', 'C']);
+        expect(meanValue()).toBe(25);
+
+        // threshold -> 30
+        expect(runtime.setParameter('threshold', 30)).toEqual([]);
+        expect(keptIds()).toEqual(['C']);
+        expect(meanValue()).toBe(30);
+
+        // threshold -> 31
+        expect(runtime.setParameter('threshold', 31)).toEqual([]);
+        expect(keptIds()).toEqual([]);
+        expect(meanValue()).toBeNull();
+
+        // threshold -> 20
+        expect(runtime.setParameter('threshold', 20)).toEqual([]);
+        expect(keptIds()).toEqual(['B', 'C']);
+        expect(meanValue()).toBe(25);
+      } finally {
+        controller.dispose();
+      }
+    },
+  );
+
+  it('preserves slider value across prose edits by reusing LocalRuntime', () => {
+    const sourceV1 = [
+      '# Budget Plan',
+      '',
+      'Intro paragraph version one.',
+      '',
+      '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="10">',
+      '<computed name="doubled" value="{{ rate * 2 }}">',
+      '',
+      'Doubled: {{ doubled }}',
+    ].join('\n');
+
+    const sourceV2 = sourceV1.replace(
+      'Intro paragraph version one.',
+      'Intro paragraph version two with extra prose explaining the scenario.',
+    );
+
+    const compiledV1 = compileLocal(sourceV1);
+    const compiledV2 = compileLocal(sourceV2);
+    expect(compiledV1.ok).toBe(true);
+    expect(compiledV2.ok).toBe(true);
+    if (!compiledV1.ok || !compiledV2.ok) return;
+
+    const controller = new PreviewController();
+    try {
+      const doc1 = makeDocIdentity({ revision: 1 });
+      const s1 = controller.applyRenderSnapshot(
+        makeSnapshot(doc1, sourceV1, structuredClone(compiledV1.document)),
+      );
+      expect(s1.runtime).not.toBeNull();
+      const firstRuntime = s1.runtime!;
+      expect(firstRuntime.setParameter('rate', 42)).toEqual([]);
+      expect(firstRuntime.evaluate('doubled')).toBe(84);
+
+      const doc2 = makeDocIdentity({ revision: 2 });
+      const s2 = controller.applyRenderSnapshot(
+        makeSnapshot(doc2, sourceV2, structuredClone(compiledV2.document)),
+      );
+      expect(s2.runtime).toBe(firstRuntime);
+      expect(s2.runtimeGeneration).toBe(s1.runtimeGeneration);
+      expect(s2.runtime?.getParameter('rate')).toBe(42);
+      expect(s2.runtime?.evaluate('doubled')).toBe(84);
+      expect(s2.stale).toBe(false);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('retains last-known-good runtime on stale snapshot and recovers cleanly', () => {
+    const goodSource = [
+      '<slider bind="count" label="Count" min="0" max="50" step="1" initial="5">',
+      '',
+      'Value: {{ count * 10 }}',
+    ].join('\n');
+    const goodCompiled = compileLocal(goodSource);
+    expect(goodCompiled.ok).toBe(true);
+    if (!goodCompiled.ok) return;
+
+    const controller = new PreviewController();
+    try {
+      const doc1 = makeDocIdentity({ revision: 1 });
+      const s1 = controller.applyRenderSnapshot(
+        makeSnapshot(doc1, goodSource, structuredClone(goodCompiled.document)),
+      );
+      const originalRuntime = s1.runtime!;
+      expect(originalRuntime.setParameter('count', 12)).toEqual([]);
+
+      const doc2 = makeDocIdentity({ revision: 2 });
+      const diag = {
+        code: 'local.parse.unclosed',
+        message: 'Unclosed expression',
+        severity: 'error' as const,
+        range: { start: 0, end: 5 },
+      };
+      const s2 = controller.applyRenderSnapshot(
+        makeSnapshot(doc2, '<slider bind="count" {{', null, {
+          stale: true,
+          diagnostics: [diag],
+        }),
+      );
+      expect(s2.stale).toBe(true);
+      expect(s2.runtime).toBe(originalRuntime);
+      expect(s2.document).toEqual(s1.document);
+      expect(s2.diagnostics).toHaveLength(1);
+      expect(s2.diagnostics[0].code).toBe('local.parse.unclosed');
+      expect(s2.runtime?.getParameter('count')).toBe(12);
+
+      // Recovery on revision 3
+      const doc3 = makeDocIdentity({ revision: 3 });
+      const recoveredSource = `${goodSource}\n\nRecovered.`;
+      const recoveredCompiled = compileLocal(recoveredSource);
+      expect(recoveredCompiled.ok).toBe(true);
+      if (!recoveredCompiled.ok) return;
+
+      const s3 = controller.applyRenderSnapshot(
+        makeSnapshot(doc3, recoveredSource, structuredClone(recoveredCompiled.document)),
+      );
+      expect(s3.stale).toBe(false);
+      expect(s3.diagnostics).toEqual([]);
+      expect(s3.runtime).toBe(originalRuntime);
+      expect(s3.runtime?.getParameter('count')).toBe(12);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('captures exact DocumentIdentity, parameters, stateFile, and macroState', () => {
+    const macroSource = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<number bind="base" label="Base" initial="3">',
+      '<use macro="doubler" amount="{{ base }}">',
+      '<macro name="doubler" params="amount">',
+      '<slider bind="localStep" label="Step" min="0" max="10" step="1" initial="2">',
+      'Result: {{ amount + localStep }}',
+      '</macro>',
+    ].join('\n');
+
+    const compiled = compileLocal(macroSource);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const controller = new PreviewController();
+    try {
+      const docId = makeDocIdentity({
+        uri: 'file:///workspace/macro-demo.reactive.md',
+        openInstanceId: 'inst-macro',
+        revision: 7,
+        configKey: 'cfg-macro',
+      });
+      const state = controller.applyRenderSnapshot(
+        makeSnapshot(docId, macroSource, structuredClone(compiled.document)),
+      );
+      expect(state.runtime).not.toBeNull();
+      expect(state.runtime?.setParameter('base', 9)).toEqual([]);
+
+      const snapshotMsg = controller.captureStateSnapshot({
+        type: 'requestStateSnapshot',
+        requestId: 'req-42',
+        doc: docId,
+      });
+
+      expect(snapshotMsg).not.toBeNull();
+      expect(snapshotMsg?.type).toBe('stateSnapshot');
+      expect(snapshotMsg?.requestId).toBe('req-42');
+      expect(snapshotMsg?.doc).toEqual(docId);
+      expect(snapshotMsg?.state.parameters).toEqual({ base: 9 });
+      expect(snapshotMsg?.state.stateFile).toMatchObject({
+        format: 'reactive-md-state/v1',
+        parameters: { base: 9 },
+      });
+      expect(snapshotMsg?.state.macroState).toMatchObject({
+        format: 'reactive-md-macro-state/v1',
+      });
+    } finally {
+      controller.dispose();
+    }
+  });
+});
+
+describe('installWebviewModuleBridge', () => {
+  it('exposes all required React and ReactiveMD module keys', () => {
+    const registry = installWebviewModuleBridge();
+    expect(globalThis.__RMD_WEBVIEW_MODULES__).toBe(registry);
+
+    for (const key of REQUIRED_WEBVIEW_MODULE_KEYS) {
+      expect(Object.hasOwn(registry, key)).toBe(true);
+      expect(registry[key]).toBeTruthy();
+    }
+
+    const reactMod = registry.react as { createElement?: unknown };
+    const rmdReactMod = registry['reactive-md/react'] as { LocalDocumentView?: unknown };
+    const rmdRuntimeMod = registry['reactive-md/react/runtime'] as { useTicker?: unknown };
+    expect(typeof reactMod.createElement).toBe('function');
+    expect(typeof rmdReactMod.LocalDocumentView).toBe('function');
+    expect(typeof rmdRuntimeMod.useTicker).toBe('function');
+  });
+});
+
+describe('createAssetResolvers', () => {
+  it('resolves mapped relative raster images and blocks unauthorized URLs', () => {
+    const resolvers = createAssetResolvers({
+      './img/chart.png': 'https://file+.vscode-resource.vscode-cdn.net/ws/img/chart.png',
+    });
+
+    expect(resolvers.urlPolicy('./img/chart.png', 'image')).toBe(true);
+    expect(resolvers.urlPolicy('img/chart.png', 'image')).toBe(true);
+    expect(resolvers.imageResolver('./img/chart.png')).toBe(
+      'https://file+.vscode-resource.vscode-cdn.net/ws/img/chart.png',
+    );
+    expect(resolvers.imageResolver('img/chart.png')).toBe(
+      'https://file+.vscode-resource.vscode-cdn.net/ws/img/chart.png',
+    );
+
+    // Unauthorized paths/schemes must be rejected.
+    expect(resolvers.urlPolicy('../secret.png', 'image')).toBe(false);
+    expect(resolvers.urlPolicy('./diagram.svg', 'image')).toBe(false);
+    expect(resolvers.urlPolicy('file:///etc/passwd', 'image')).toBe(false);
+    expect(resolvers.urlPolicy('javascript:alert(1)', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('./unmapped.png', 'image')).toBe(false);
+    expect(resolvers.imageResolver('./unmapped.png')).toBeNull();
+    expect(resolvers.imageResolver('../secret.png')).toBeNull();
+
+    // Standard safe links remain allowed.
+    expect(resolvers.urlPolicy('https://example.com', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('#section-1', 'link')).toBe(true);
+  });
+});
+
+describe('findBestSourceElement', () => {
+  it('picks narrowest containing element or closest preceding block', () => {
+    let outer: HTMLElement | undefined;
+    let inner: HTMLElement | undefined;
+    const makeEl = (start: number, end: number, tag = 'div'): HTMLElement =>
+      ({
+        tagName: tag.toUpperCase(),
+        getAttribute(name: string) {
+          if (name === 'data-rmd-source-start') return String(start);
+          if (name === 'data-rmd-source-end') return String(end);
+          return null;
+        },
+        contains(other: unknown) {
+          return this === outer && other === inner;
+        },
+      }) as unknown as HTMLElement;
+
+    // Minimal HTMLElement shim for Node test environment.
+    const prevHTMLElement = globalThis.HTMLElement;
+    globalThis.HTMLElement = class {} as typeof HTMLElement;
+    try {
+      outer = makeEl(0, 100);
+      inner = makeEl(20, 40);
+      const later = makeEl(120, 150);
+      Object.setPrototypeOf(outer, globalThis.HTMLElement.prototype);
+      Object.setPrototypeOf(inner, globalThis.HTMLElement.prototype);
+      Object.setPrototypeOf(later, globalThis.HTMLElement.prototype);
+
+      const container = {
+        querySelectorAll: () => [outer, inner, later],
+      } as unknown as ParentNode;
+
+      expect(findBestSourceElement(container, { start: 25, end: 30 })).toBe(inner);
+      expect(findBestSourceElement(container, { start: 105, end: 110 })).toBe(outer);
+    } finally {
+      globalThis.HTMLElement = prevHTMLElement;
+    }
+  });
+});
+
+describe('numeric input rendering regression check', () => {
+  it('renders Step 1 cleanly without a leading separator dot when only initial is set', () => {
+    const source = '<number bind="threshold" initial="20" label="Threshold">';
+    const compiled = compileLocal(source);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const runtime = createLocalRuntime(compiled.document);
+    try {
+      const result = renderLocalStaticDocument({
+        document: compiled.document,
+        runtime,
+        locale: 'en',
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+
+      expect(result.markup).toContain('Step 1');
+      expect(result.markup).not.toMatch(/·\s*Step 1/);
+    } finally {
+      runtime.dispose();
+    }
+  });
+});

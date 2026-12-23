@@ -1,0 +1,695 @@
+/**
+ * Testable runtime & state controller for the ReactiveMD VS Code preview webview.
+ *
+ * Pure TypeScript with zero React or `vscode` dependencies so it can be unit
+ * tested directly in Vitest while driving `<LocalDocumentView>` in `main.tsx`.
+ */
+
+import {
+  captureLocalMacroState,
+  createLocalRuntime,
+  exportLocalState,
+  notifyLocalRuntime,
+  updateLocalRuntime,
+  type LocalDocument,
+  type LocalRuntime,
+} from 'reactive-md';
+import type { LocalImageResolver, LocalUrlPolicy } from 'reactive-md/react';
+import type { SourceRange } from '../core/position';
+import {
+  sameDocumentSession,
+  type DocumentIdentity,
+  type PreviewColorScheme,
+  type PreviewLocale,
+  type ProtocolError,
+  type RenderSnapshotMessage,
+  type RequestStateSnapshotMessage,
+  type StateSnapshotMessage,
+} from '../core/protocol';
+
+export interface PreviewDiagnosticItem {
+  readonly code: string;
+  readonly message: string;
+  readonly severity: 'error' | 'warning';
+  readonly range?: SourceRange;
+}
+
+export interface PreviewState {
+  readonly doc: DocumentIdentity | null;
+  readonly document: LocalDocument | null;
+  readonly runtime: LocalRuntime | null;
+  readonly source: string;
+  readonly colorScheme: PreviewColorScheme;
+  readonly locale: PreviewLocale;
+  readonly stale: boolean;
+  readonly diagnostics: readonly PreviewDiagnosticItem[];
+  readonly hostError: ProtocolError | null;
+  readonly assetUris: Readonly<Record<string, string>>;
+  readonly backend?: 'wasm' | 'js';
+  readonly timingMs?: number;
+  readonly runtimeGeneration: number;
+}
+
+export interface AssetResolvers {
+  readonly urlPolicy: LocalUrlPolicy;
+  readonly imageResolver: LocalImageResolver;
+}
+
+const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
+const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const DRIVE_LETTER_RE = /^[a-zA-Z]:/;
+const ALLOWED_RASTER_DATA_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i;
+const ALLOWED_REMOTE_IMAGE_SCHEME_RE = /^https?:/i;
+const ALLOWED_LINK_SCHEME_RE = /^(?:https?|mailto):/i;
+const SVG_EXT_RE = /\.svgz?$/i;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function isCompiledLocalDocument(value: unknown): value is LocalDocument {
+  if (!isPlainRecord(value)) return false;
+  return (
+    value.syntax === 'local' &&
+    typeof value.source === 'string' &&
+    Array.isArray(value.nodes) &&
+    isPlainRecord(value.initialState) &&
+    isPlainRecord(value.bindings)
+  );
+}
+
+export function normalizePreviewDiagnostics(
+  raw: readonly unknown[] | undefined,
+): PreviewDiagnosticItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: PreviewDiagnosticItem[] = [];
+  for (const entry of raw) {
+    if (!isPlainRecord(entry)) continue;
+    const code = typeof entry.code === 'string' ? entry.code : 'diagnostic';
+    const message = typeof entry.message === 'string' ? entry.message : '';
+    const severity = entry.severity === 'warning' ? 'warning' : 'error';
+    let range: SourceRange | undefined;
+    if (isPlainRecord(entry.range)) {
+      const start = entry.range.start;
+      const end = entry.range.end;
+      if (
+        typeof start === 'number' &&
+        typeof end === 'number' &&
+        Number.isSafeInteger(start) &&
+        Number.isSafeInteger(end) &&
+        start >= 0 &&
+        end >= start
+      ) {
+        range = { start, end };
+      }
+    }
+    if (message.length > 0 || code.length > 0) {
+      items.push({ code, message, severity, ...(range ? { range } : {}) });
+    }
+  }
+  return items;
+}
+
+function normalizeAssetUriMap(input: unknown): Record<string, string> {
+  if (!isPlainRecord(input)) return {};
+  const map: Record<string, string> = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (typeof value === 'string' && value.length > 0 && !CONTROL_CHAR_RE.test(key) && !CONTROL_CHAR_RE.test(value)) {
+      map[key] = value;
+    }
+  }
+  return map;
+}
+
+export function extractAssetUris(message: RenderSnapshotMessage): Record<string, string> {
+  const fromMessage = (message as { readonly assetUris?: unknown }).assetUris;
+  if (isPlainRecord(fromMessage)) {
+    return normalizeAssetUriMap(fromMessage);
+  }
+  if (isPlainRecord(message.compiled)) {
+    const fromCompiled = (message.compiled as { readonly assetUris?: unknown }).assetUris;
+    if (isPlainRecord(fromCompiled)) {
+      return normalizeAssetUriMap(fromCompiled);
+    }
+  }
+  return {};
+}
+
+function stripLeadingDotSlash(ref: string): string {
+  return ref.startsWith('./') ? ref.slice(2) : ref;
+}
+
+function isSafeRelativeRef(rawRef: string): boolean {
+  if (rawRef.length === 0 || CONTROL_CHAR_RE.test(rawRef)) return false;
+  if (rawRef.includes('\\') || DRIVE_LETTER_RE.test(rawRef)) return false;
+  if (rawRef.startsWith('//') || SCHEME_RE.test(rawRef)) return false;
+  const stripped = rawRef.split(/[?#]/, 1)[0];
+  if (stripped.length === 0 || stripped.startsWith('/')) return false;
+  const segments = stripped.split('/');
+  if (segments.some((seg) => seg === '..')) return false;
+  if (SVG_EXT_RE.test(stripped)) return false;
+  return true;
+}
+
+function lookupAssetUri(
+  rawUrl: string,
+  assetUris: Readonly<Record<string, string>>,
+): string | null {
+  if (!isSafeRelativeRef(rawUrl)) return null;
+  if (Object.hasOwn(assetUris, rawUrl)) {
+    return assetUris[rawUrl] ?? null;
+  }
+  const withoutDot = stripLeadingDotSlash(rawUrl);
+  if (Object.hasOwn(assetUris, withoutDot)) {
+    return assetUris[withoutDot] ?? null;
+  }
+  const withDot = `./${withoutDot}`;
+  if (Object.hasOwn(assetUris, withDot)) {
+    return assetUris[withDot] ?? null;
+  }
+  const stripped = rawUrl.split(/[?#]/, 1)[0];
+  if (Object.hasOwn(assetUris, stripped)) {
+    return assetUris[stripped] ?? null;
+  }
+  const strippedWithoutDot = stripLeadingDotSlash(stripped);
+  if (Object.hasOwn(assetUris, strippedWithoutDot)) {
+    return assetUris[strippedWithoutDot] ?? null;
+  }
+  const strippedWithDot = `./${strippedWithoutDot}`;
+  if (Object.hasOwn(assetUris, strippedWithDot)) {
+    return assetUris[strippedWithDot] ?? null;
+  }
+  return null;
+}
+
+/**
+ * Build `urlPolicy` and `imageResolver` for `<LocalDocumentView>` so mapped
+ * relative images resolve to VS Code `asWebviewUri` strings while unauthorized
+ * schemes, traversal paths, SVG files, and unmapped local paths are rejected.
+ */
+export function createAssetResolvers(
+  assetUris: Readonly<Record<string, string>>,
+): AssetResolvers {
+  const urlPolicy: LocalUrlPolicy = (url, kind) => {
+    if (typeof url !== 'string' || url.length === 0 || CONTROL_CHAR_RE.test(url)) {
+      return false;
+    }
+    if (kind === 'link') {
+      if (url.startsWith('#')) return true;
+      if (ALLOWED_LINK_SCHEME_RE.test(url)) return true;
+      return false;
+    }
+    // kind === 'image'
+    if (lookupAssetUri(url, assetUris) !== null) {
+      return true;
+    }
+    if (ALLOWED_REMOTE_IMAGE_SCHEME_RE.test(url)) {
+      return true;
+    }
+    if (ALLOWED_RASTER_DATA_RE.test(url)) {
+      return true;
+    }
+    return false;
+  };
+
+  const imageResolver: LocalImageResolver = (url) => {
+    if (typeof url !== 'string' || url.length === 0 || CONTROL_CHAR_RE.test(url)) {
+      return null;
+    }
+    const mapped = lookupAssetUri(url, assetUris);
+    if (mapped !== null) {
+      return mapped;
+    }
+    if (ALLOWED_REMOTE_IMAGE_SCHEME_RE.test(url) || ALLOWED_RASTER_DATA_RE.test(url)) {
+      return url;
+    }
+    return null;
+  };
+
+  return { urlPolicy, imageResolver };
+}
+
+function createInitialState(): PreviewState {
+  return {
+    doc: null,
+    document: null,
+    runtime: null,
+    source: '',
+    colorScheme: 'light',
+    locale: 'en',
+    stale: false,
+    diagnostics: [],
+    hostError: null,
+    assetUris: {},
+    runtimeGeneration: 0,
+  };
+}
+
+export class PreviewController {
+  private state: PreviewState = createInitialState();
+  private readonly listeners = new Set<() => void>();
+  private runtimeDisposed = false;
+
+  getState(): PreviewState {
+    return this.state;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  private disposeRuntime(): void {
+    const rt = this.state.runtime;
+    if (rt && !this.runtimeDisposed) {
+      this.runtimeDisposed = true;
+      try {
+        rt.dispose();
+      } catch {
+        // Ignore disposal errors from already-torn-down runtimes.
+      }
+    }
+  }
+
+  private createFreshRuntime(doc: DocumentIdentity, compiled: LocalDocument): LocalRuntime {
+    this.runtimeDisposed = false;
+    return createLocalRuntime(compiled, {
+      documentId: doc.uri,
+      configKey: doc.configKey,
+    });
+  }
+
+  /**
+   * Apply a `renderSnapshot` message from the extension host.
+   *
+   * - Same `(uri, openInstanceId, configKey)` reuses the active `LocalRuntime`
+   *   via `updateLocalRuntime` + `notifyLocalRuntime`, preserving compatible
+   *   control values across prose edits.
+   * - `stale: true` keeps the last-known-good `LocalDocument` + `LocalRuntime`
+   *   mounted while surfacing the current revision's diagnostics.
+   * - Changing `uri`, `openInstanceId`, or `configKey` disposes the old runtime
+   *   and mounts a fresh one.
+   */
+  applyRenderSnapshot(message: RenderSnapshotMessage): PreviewState {
+    const prev = this.state;
+    const isSameSession = prev.doc !== null && sameDocumentSession(prev.doc, message.doc);
+
+    // Drop strictly older revisions from the same session.
+    if (isSameSession && prev.doc !== null && message.doc.revision < prev.doc.revision) {
+      return this.state;
+    }
+
+    const diagnostics = normalizePreviewDiagnostics(message.diagnostics);
+    const assetUris = extractAssetUris(message);
+    const nextCompiled = isCompiledLocalDocument(message.compiled) ? message.compiled : null;
+
+    if (message.stale === true) {
+      if (isSameSession && prev.runtime && prev.document) {
+        this.state = {
+          ...prev,
+          doc: message.doc,
+          source: message.source,
+          colorScheme: message.colorScheme,
+          locale: message.locale,
+          stale: true,
+          diagnostics,
+          hostError: null,
+          ...(message.backend !== undefined ? { backend: message.backend } : {}),
+          ...(message.timingMs !== undefined ? { timingMs: message.timingMs } : {}),
+        };
+        this.emit();
+        return this.state;
+      }
+
+      // Different session with no valid compiled document yet.
+      if (!isSameSession) {
+        this.disposeRuntime();
+      }
+      this.state = {
+        doc: message.doc,
+        document: null,
+        runtime: null,
+        source: message.source,
+        colorScheme: message.colorScheme,
+        locale: message.locale,
+        stale: true,
+        diagnostics,
+        hostError: null,
+        assetUris,
+        backend: message.backend,
+        timingMs: message.timingMs,
+        runtimeGeneration: prev.runtimeGeneration + (prev.runtime ? 1 : 0),
+      };
+      this.emit();
+      return this.state;
+    }
+
+    if (!nextCompiled) {
+      // Malformed/empty compiled payload without `stale: true`: surface cleanly
+      // while preserving any existing session runtime.
+      if (isSameSession && prev.runtime && prev.document) {
+        this.state = {
+          ...prev,
+          doc: message.doc,
+          colorScheme: message.colorScheme,
+          locale: message.locale,
+          stale: true,
+          diagnostics,
+          hostError: {
+            code: 'preview.invalid-document',
+            message: 'Received an invalid compiled ReactiveMD document snapshot.',
+            recoverable: true,
+          },
+        };
+        this.emit();
+        return this.state;
+      }
+      if (!isSameSession) {
+        this.disposeRuntime();
+      }
+      this.state = {
+        doc: message.doc,
+        document: null,
+        runtime: null,
+        source: message.source,
+        colorScheme: message.colorScheme,
+        locale: message.locale,
+        stale: false,
+        diagnostics,
+        hostError: {
+          code: 'preview.invalid-document',
+          message: 'Received an invalid compiled ReactiveMD document snapshot.',
+          recoverable: true,
+        },
+        assetUris,
+        backend: message.backend,
+        timingMs: message.timingMs,
+        runtimeGeneration: prev.runtimeGeneration + (prev.runtime ? 1 : 0),
+      };
+      this.emit();
+      return this.state;
+    }
+
+    // Same session with existing live runtime -> incremental update preserving state!
+    if (isSameSession && prev.runtime) {
+      const update = updateLocalRuntime(prev.runtime, nextCompiled, { notify: false });
+      if (update.ok) {
+        notifyLocalRuntime(prev.runtime);
+        this.state = {
+          doc: message.doc,
+          document: nextCompiled,
+          runtime: prev.runtime,
+          source: message.source,
+          colorScheme: message.colorScheme,
+          locale: message.locale,
+          stale: false,
+          diagnostics,
+          hostError: null,
+          assetUris,
+          backend: message.backend,
+          timingMs: message.timingMs,
+          runtimeGeneration: prev.runtimeGeneration,
+        };
+        this.emit();
+        return this.state;
+      }
+      // Fallback: recreate runtime if updateLocalRuntime could not adopt the document.
+      this.disposeRuntime();
+      const freshRuntime = this.createFreshRuntime(message.doc, nextCompiled);
+      this.state = {
+        doc: message.doc,
+        document: nextCompiled,
+        runtime: freshRuntime,
+        source: message.source,
+        colorScheme: message.colorScheme,
+        locale: message.locale,
+        stale: false,
+        diagnostics,
+        hostError: null,
+        assetUris,
+        backend: message.backend,
+        timingMs: message.timingMs,
+        runtimeGeneration: prev.runtimeGeneration + 1,
+      };
+      this.emit();
+      return this.state;
+    }
+
+    // New document, open instance, or configKey -> dispose old runtime and create fresh one.
+    this.disposeRuntime();
+    const freshRuntime = this.createFreshRuntime(message.doc, nextCompiled);
+    this.state = {
+      doc: message.doc,
+      document: nextCompiled,
+      runtime: freshRuntime,
+      source: message.source,
+      colorScheme: message.colorScheme,
+      locale: message.locale,
+      stale: false,
+      diagnostics,
+      hostError: null,
+      assetUris,
+      backend: message.backend,
+      timingMs: message.timingMs,
+      runtimeGeneration: prev.runtimeGeneration + 1,
+    };
+    this.emit();
+    return this.state;
+  }
+
+  setColorScheme(colorScheme: PreviewColorScheme): void {
+    if (this.state.colorScheme === colorScheme) return;
+    this.state = { ...this.state, colorScheme };
+    this.emit();
+  }
+
+  setHostError(error: ProtocolError, doc?: DocumentIdentity): void {
+    if (doc && this.state.doc && !sameDocumentSession(this.state.doc, doc)) {
+      return;
+    }
+    this.state = { ...this.state, hostError: error };
+    this.emit();
+  }
+
+  /**
+   * Flush pending component state and capture a complete state snapshot tagged
+   * with the exact current `DocumentIdentity`. Returns `null` if no matching
+   * live runtime is active or the request targets a different session/revision.
+   */
+  captureStateSnapshot(request: RequestStateSnapshotMessage): StateSnapshotMessage | null {
+    const { doc, runtime } = this.state;
+    if (!doc || !runtime) return null;
+    if (!sameDocumentSession(doc, request.doc)) return null;
+    if (request.doc.revision < doc.revision) return null;
+
+    try {
+      runtime.services?.state?.flush();
+    } catch {
+      // Best-effort flush.
+    }
+
+    const parameters = runtime.getParameters();
+    const snapshot: Record<string, unknown> = { parameters };
+
+    try {
+      snapshot.stateFile = exportLocalState(runtime);
+    } catch {
+      // Keep parameters even if state file export fails.
+    }
+
+    try {
+      const macroState = captureLocalMacroState(runtime);
+      if (macroState !== undefined) {
+        snapshot.macroState = macroState;
+      }
+    } catch {
+      // Macro state is optional; omit gracefully when unavailable.
+    }
+
+    try {
+      const componentState = runtime.services?.state?.snapshot();
+      if (componentState !== undefined) {
+        snapshot.componentState = componentState;
+      }
+    } catch {
+      // Component state is optional; omit gracefully when unavailable.
+    }
+
+    return {
+      type: 'stateSnapshot',
+      requestId: request.requestId,
+      doc: request.doc,
+      state: snapshot,
+    };
+  }
+
+  dispose(): void {
+    this.disposeRuntime();
+    this.listeners.clear();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Source -> Preview element lookup & highlight helper                 */
+/* ------------------------------------------------------------------ */
+
+const HIGHLIGHT_CLASS = 'rmd-source-reveal-highlight';
+const HIGHLIGHT_DURATION_MS = 1400;
+
+interface ParsedSourceCandidate {
+  readonly element: HTMLElement;
+  readonly start: number;
+  readonly end: number;
+  readonly span: number;
+  readonly strictContains: boolean;
+}
+
+function parseSourceRangeElement(element: Element): { start: number; end: number } | null {
+  const rawStart = element.getAttribute('data-rmd-source-start');
+  const rawEnd = element.getAttribute('data-rmd-source-end');
+  if (rawStart === null || rawEnd === null || rawStart === '' || rawEnd === '') return null;
+  const start = Number(rawStart);
+  const end = Number(rawEnd);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
+    return null;
+  }
+  return { start, end };
+}
+
+/**
+ * Find the narrowest `[data-rmd-source-start][data-rmd-source-end]` DOM element
+ * containing `range.start`, falling back to the closest preceding block (or
+ * closest following block when the cursor precedes all blocks).
+ */
+export function findBestSourceElement(
+  container: ParentNode,
+  range: SourceRange,
+): HTMLElement | null {
+  const nodes = container.querySelectorAll('[data-rmd-source-start][data-rmd-source-end]');
+  const target = range.start;
+
+  let bestContaining: ParsedSourceCandidate | null = null;
+  let bestPreceding: ParsedSourceCandidate | null = null;
+  let bestFollowing: ParsedSourceCandidate | null = null;
+
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement)) continue;
+    const parsed = parseSourceRangeElement(node);
+    if (!parsed) continue;
+    const span = parsed.end - parsed.start;
+
+    if (parsed.start <= target && target <= parsed.end) {
+      const strictContains = target < parsed.end;
+      const candidate: ParsedSourceCandidate = {
+        element: node,
+        start: parsed.start,
+        end: parsed.end,
+        span,
+        strictContains,
+      };
+      if (!bestContaining) {
+        bestContaining = candidate;
+      } else if (candidate.span < bestContaining.span) {
+        bestContaining = candidate;
+      } else if (candidate.span === bestContaining.span) {
+        if (candidate.strictContains && !bestContaining.strictContains) {
+          bestContaining = candidate;
+        } else if (
+          candidate.strictContains === bestContaining.strictContains &&
+          bestContaining.element.contains(candidate.element)
+        ) {
+          bestContaining = candidate;
+        }
+      }
+      continue;
+    }
+
+    if (parsed.end <= target) {
+      const candidate: ParsedSourceCandidate = {
+        element: node,
+        start: parsed.start,
+        end: parsed.end,
+        span,
+        strictContains: false,
+      };
+      if (
+        !bestPreceding ||
+        candidate.end > bestPreceding.end ||
+        (candidate.end === bestPreceding.end && candidate.span < bestPreceding.span)
+      ) {
+        bestPreceding = candidate;
+      }
+      continue;
+    }
+
+    const candidate: ParsedSourceCandidate = {
+      element: node,
+      start: parsed.start,
+      end: parsed.end,
+      span,
+      strictContains: false,
+    };
+    if (
+      !bestFollowing ||
+      candidate.start < bestFollowing.start ||
+      (candidate.start === bestFollowing.start && candidate.span < bestFollowing.span)
+    ) {
+      bestFollowing = candidate;
+    }
+  }
+
+  return bestContaining?.element ?? bestPreceding?.element ?? bestFollowing?.element ?? null;
+}
+
+let activeHighlightElement: HTMLElement | null = null;
+let activeHighlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Scroll the best matching DOM element for `range` smoothly into view and apply
+ * a brief highlight animation class.
+ */
+export function revealSourceRange(
+  container: ParentNode | null,
+  range: SourceRange,
+): HTMLElement | null {
+  if (!container) return null;
+  const target = findBestSourceElement(container, range);
+  if (!target) return null;
+
+  if (activeHighlightTimer !== null) {
+    globalThis.clearTimeout(activeHighlightTimer);
+    activeHighlightTimer = null;
+  }
+  if (activeHighlightElement) {
+    activeHighlightElement.classList.remove(HIGHLIGHT_CLASS);
+    activeHighlightElement = null;
+  }
+
+  if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  // Restart CSS animation if re-triggered on the same element.
+  target.classList.remove(HIGHLIGHT_CLASS);
+  void target.offsetWidth;
+  target.classList.add(HIGHLIGHT_CLASS);
+  activeHighlightElement = target;
+
+  activeHighlightTimer = globalThis.setTimeout(() => {
+    target.classList.remove(HIGHLIGHT_CLASS);
+    if (activeHighlightElement === target) {
+      activeHighlightElement = null;
+    }
+    activeHighlightTimer = null;
+  }, HIGHLIGHT_DURATION_MS);
+
+  return target;
+}

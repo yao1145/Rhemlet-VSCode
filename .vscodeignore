@@ -1,0 +1,11 @@
+**
+!dist/**
+dist/**/*.map
+!syntaxes/**
+!language-configuration.json
+!media/**
+!package.json
+!README.md
+!README-ch.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md

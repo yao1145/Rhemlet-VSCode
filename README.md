@@ -1,0 +1,100 @@
+# ReactiveMD for VS Code
+
+**English** · [中文](README-ch.md)
+
+Author, diagnose, preview, and export interactive `.reactive.md` documents directly in VS Code. The extension bundles the ReactiveMD Wasm V3 compiler, JavaScript fallback, offline preview runtime, and standalone HTML exporter in a single VSIX with zero project dependencies.
+
+## Quick Start
+
+1. Open an empty folder in VS Code and create `demo.reactive.md`.
+2. Paste this interactive snippet:
+
+   ```markdown
+   # Pricing Estimate
+
+   <slider bind="units" label="Quantity" initial="10" min="1" max="50" step="1">
+   <number bind="unitPrice" label="Unit price" initial="20">
+
+   Total: **{{ units * unitPrice }}**
+   ```
+
+3. Click the **Open Preview to the Side** icon in the editor title bar (or run `ReactiveMD: Open Preview to the Side`).
+4. Move the slider and edit the text. Preview updates live while preserving compatible input values.
+5. Introduce a typo such as `{{ unit }}`, inspect the diagnostic in the **Problems** panel, fix it to `{{ units }}`, and watch **Problems** clear.
+6. Run `ReactiveMD: Export Interactive HTML` to save a self-contained HTML file. Disconnect from the network and open the exported HTML in any browser to verify that controls and formulas run fully offline.
+
+## Features
+
+- **Dedicated `.reactive.md` language support**: TextMate grammar covers reactive tags, attributes, `{{ ... }}` interpolations, LaTeX math (`$...$`, `$$...$$`), and fenced code blocks. Standard `.md` files retain VS Code's built-in Markdown association.
+- **Incremental Wasm V3 analysis with JS fallback**: Each open document runs in its own incremental session inside a dedicated worker thread using the bundled Wasm V3 compiler, falling back to JavaScript when Wasm is unavailable or `reactiveMd.compiler.backend` is set to `"js"`.
+- **Real-time side-by-side preview**: Renders compiled documents with `reactive-md/react`, preserves compatible control state across source edits, synchronizes cursor and block navigation, and marks stale views when the current revision has blocking errors.
+- **CSV / JSON dataset import**: `ReactiveMD: Import CSV / JSON Dataset` converts local CSV or JSON files into typed `<dataset>` and `<data-table>` snapshots opened in a new untitled editor buffer.
+- **Diagnostics and authoring tools**: Merges authoring and strict compiler diagnostics with UTF-16 half-open range mapping (handling LF, CRLF, CR, CJK text, and emoji surrogate pairs), preserves macro `definition`/`use` related locations, and provides completions, signature help, rename, quick fixes, and formatting.
+- **Offline export**: Generates self-contained Interactive HTML, Static HTML, and on-demand PDF using either document initial values or the current preview state when its revision matches the active buffer.
+- **Opt-in Workspace Project Extensions**: Trusted workspaces can explicitly enable local plugins and themes from `plugin/` and `theme/` directories (or a custom entry module) while isolating configuration per workspace root.
+
+## Commands
+
+| Command ID | Title | Availability |
+| --- | --- | --- |
+| `reactiveMd.openPreviewToSide` | ReactiveMD: Open Preview to the Side | Active `reactive-md` editor (also in editor title bar) |
+| `reactiveMd.openPreview` | ReactiveMD: Open Preview | Active `reactive-md` editor |
+| `reactiveMd.importDataset` | ReactiveMD: Import CSV / JSON Dataset | Always |
+| `reactiveMd.exportInteractiveHtml` | ReactiveMD: Export Interactive HTML | Active `reactive-md` editor |
+| `reactiveMd.exportStaticHtml` | ReactiveMD: Export Static HTML | Active `reactive-md` editor |
+| `reactiveMd.exportPdf` | ReactiveMD: Export PDF | Active `reactive-md` editor |
+| `reactiveMd.enableProjectExtensions` | ReactiveMD: Enable Project Extensions | Trusted workspace |
+| `reactiveMd.disableProjectExtensions` | ReactiveMD: Disable Project Extensions | Always |
+| `reactiveMd.reloadProjectExtensions` | ReactiveMD: Reload Project Extensions | Trusted workspace |
+| `reactiveMd.showRuntimeInfo` | ReactiveMD: Show Compiler & Session Info | Always |
+
+## Settings
+
+| Setting | Type / Values | Default | Scope | Description |
+| --- | --- | --- | --- | --- |
+| `reactiveMd.compiler.backend` | `"auto"` \| `"wasm"` \| `"js"` | `"auto"` | User / Workspace | Compiler backend preference. `"auto"` uses Wasm V3 when available and falls back to JavaScript. |
+| `reactiveMd.preview.colorScheme` | `"auto"` \| `"light"` \| `"dark"` | `"auto"` | User / Workspace | Color scheme used in the preview webview. |
+| `reactiveMd.preview.locale` | `"auto"` \| `"en"` \| `"zh"` | `"auto"` | User / Workspace | UI locale for built-in controls and messages in preview and diagnostics. |
+| `reactiveMd.preview.syncScroll` | `boolean` | `true` | User / Workspace | Keep editor cursor/scroll position synchronized with preview blocks. |
+| `reactiveMd.export.defaultStateSource` | `"initial"` \| `"preview"` | `"initial"` | User / Workspace | State source used by default when exporting HTML or PDF. |
+| `reactiveMd.export.assets` | `"inline"` \| `"omit"` | `"inline"` | User / Workspace | How referenced local raster assets are handled during HTML export. |
+| `reactiveMd.pdf.format` | `"A4"` \| `"Letter"` | `"A4"` | User / Workspace | Paper format used for PDF export. |
+| `reactiveMd.pdf.executablePath` | `string` | `""` | Resource (restricted) | Optional path to a Chromium/Chrome executable for PDF export. Ignored in Restricted Mode. |
+| `reactiveMd.projectExtensions.enabled` | `boolean` | `false` | Resource (restricted) | Enable workspace-local plugins and themes. Requires a trusted workspace. |
+| `reactiveMd.projectExtensions.pluginDir` | `string` | `"plugin"` | Resource (restricted) | Relative directory containing project-local plugins. Ignored in Restricted Mode. |
+| `reactiveMd.projectExtensions.themeDir` | `string` | `"theme"` | Resource (restricted) | Relative directory containing project-local themes. Ignored in Restricted Mode. |
+| `reactiveMd.projectExtensions.extensionsEntry` | `string` | `""` | Resource (restricted) | Optional relative path to a project extensions entry module. Ignored in Restricted Mode. |
+| `reactiveMd.projectExtensions.defaultPreset` | `"default"` \| `"minimal"` \| `"none"` | `"default"` | Resource | Built-in ReactiveMD preset used when compiling project documents. |
+
+## Security & Workspace Trust
+
+Preview webviews enforce a strict Content Security Policy (`default-src 'none'`, `connect-src 'none'`, nonce-gated scripts) and validate every incoming message against the active document URI, open instance ID, configuration key, and revision.
+
+Local image resolution accepts only relative PNG, JPEG, GIF, and WebP files verified by magic bytes inside the allowed workspace roots. Parent traversal (`..`), backslashes, absolute paths, drive letters, remote URLs, control characters, SVGs (including SVG payloads disguised with a raster extension), and symlinks escaping the allowed roots are rejected. Individual files are capped at 8 MiB, total embedded assets at 24 MiB, and asset count at 64.
+
+| Capability | Restricted Mode | Trusted Workspace |
+| --- | --- | --- |
+| Editing, syntax highlighting, diagnostics, completions | Available | Available |
+| Side-by-side preview with built-in components | Available | Available |
+| CSV / JSON dataset import | Available | Available |
+| Interactive HTML and Static HTML export | Available | Available |
+| Workspace project extensions (`plugin/`, `theme/`, entry module) | Disabled | Available (opt-in) |
+| Custom PDF browser binary (`reactiveMd.pdf.executablePath`) | Disabled | Available |
+
+## PDF Export Setup
+
+PDF export renders the static document view through `reactive-md/pdf` and checks for Playwright and Chromium on demand:
+
+1. **With Playwright / Chromium**: Install `playwright` and its Chromium browser binary (for example, `npx playwright install chromium`), or set `reactiveMd.pdf.executablePath` in a trusted workspace to point to an existing Chrome or Chromium binary.
+2. **Without a local browser dependency**: Run `ReactiveMD: Export Static HTML`, open the exported file in any browser, and print to PDF.
+
+## Known Limitations
+
+- Designed for VS Code desktop (`^1.96.0`, Node `>=22.12.0`). Local files and untitled buffers with the `ReactiveMD` language ID are supported.
+- PDF export requires an on-demand Playwright/Chromium runtime; Interactive and Static HTML exports have no external browser dependency.
+- Document-level imports convert CSV and JSON files into embedded snapshots; subsequent changes to the source data file require re-importing.
+- Project extensions load custom code only in trusted workspaces after the user explicitly enables `reactiveMd.projectExtensions.enabled`.
+
+## Feedback
+
+Report bugs, grammar issues, or feature requests at [github.com/yao1145/ReactiveMD/issues](https://github.com/yao1145/ReactiveMD/issues).

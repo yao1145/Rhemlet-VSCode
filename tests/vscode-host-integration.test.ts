@@ -1,0 +1,1092 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildLineIndex, offsetAt, positionAt } from '../src/core/position';
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(testDir, '..');
+
+/* ------------------------------------------------------------------ */
+/* Hoisted minimal in-memory `vscode` mock                             */
+/* ------------------------------------------------------------------ */
+
+const mock = vi.hoisted(() => {
+  type Listener<T> = (e: T) => unknown;
+
+  class MockEventEmitter<T> {
+    private readonly listeners = new Set<Listener<T>>();
+    readonly event = (listener: Listener<T>) => {
+      this.listeners.add(listener);
+      return { dispose: () => this.listeners.delete(listener) };
+    };
+    fire(data: T): void {
+      for (const listener of [...this.listeners]) {
+        listener(data);
+      }
+    }
+    dispose(): void {
+      this.listeners.clear();
+    }
+  }
+
+  class MockUri {
+    readonly scheme: string;
+    readonly fsPath: string;
+    private readonly serialized: string;
+
+    constructor(scheme: string, fsPath: string, serialized: string) {
+      this.scheme = scheme;
+      this.fsPath = fsPath;
+      this.serialized = serialized;
+    }
+
+    toString(): string {
+      return this.serialized;
+    }
+
+    static file(fsPath: string): MockUri {
+      const normalized = fsPath.replace(/\\/g, '/');
+      const url = normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`;
+      return new MockUri('file', fsPath, url);
+    }
+
+    static parse(value: string): MockUri {
+      const idx = value.indexOf(':');
+      const scheme = idx >= 0 ? value.slice(0, idx) : 'untitled';
+      return new MockUri(scheme, value, value);
+    }
+  }
+
+  class MockPosition {
+    constructor(readonly line: number, readonly character: number) {}
+    isEqual(other: MockPosition): boolean {
+      return this.line === other.line && this.character === other.character;
+    }
+    isBeforeOrEqual(other: MockPosition): boolean {
+      return this.line < other.line || (this.line === other.line && this.character <= other.character);
+    }
+    isAfterOrEqual(other: MockPosition): boolean {
+      return this.line > other.line || (this.line === other.line && this.character >= other.character);
+    }
+  }
+
+  class MockRange {
+    readonly start: MockPosition;
+    readonly end: MockPosition;
+    constructor(start: MockPosition, end: MockPosition) {
+      this.start = start;
+      this.end = end;
+    }
+    isEqual(other: MockRange): boolean {
+      return this.start.isEqual(other.start) && this.end.isEqual(other.end);
+    }
+    contains(other: MockRange | MockPosition): boolean {
+      if (other instanceof MockPosition) {
+        return this.start.isBeforeOrEqual(other) && other.isBeforeOrEqual(this.end);
+      }
+      return this.start.isBeforeOrEqual(other.start) && other.end.isBeforeOrEqual(this.end);
+    }
+    intersection(other: MockRange): MockRange | undefined {
+      const start = this.start.isAfterOrEqual(other.start) ? this.start : other.start;
+      const end = this.end.isBeforeOrEqual(other.end) ? this.end : other.end;
+      if (!start.isBeforeOrEqual(end)) return undefined;
+      return new MockRange(start, end);
+    }
+  }
+
+  class MockSelection extends MockRange {
+    readonly anchor: MockPosition;
+    readonly active: MockPosition;
+    constructor(anchor: MockPosition, active: MockPosition) {
+      super(
+        anchor.isBeforeOrEqual(active) ? anchor : active,
+        anchor.isBeforeOrEqual(active) ? active : anchor,
+      );
+      this.anchor = anchor;
+      this.active = active;
+    }
+  }
+
+  class MockLocation {
+    constructor(readonly uri: MockUri, readonly range: MockRange) {}
+  }
+
+  class MockDiagnosticRelatedInformation {
+    constructor(readonly location: MockLocation, readonly message: string) {}
+  }
+
+  class MockDiagnostic {
+    source?: string;
+    code?: string | number | { value: string | number; target: MockUri };
+    relatedInformation?: MockDiagnosticRelatedInformation[];
+    constructor(
+      readonly range: MockRange,
+      readonly message: string,
+      readonly severity: number = 0,
+    ) {}
+  }
+
+  class MockCompletionItem {
+    range?: MockRange;
+    detail?: string;
+    insertText?: string | MockSnippetString;
+    constructor(readonly label: string, readonly kind?: number) {}
+  }
+
+  class MockSnippetString {
+    constructor(public value: string) {}
+  }
+
+  class MockMarkdownString {
+    value = '';
+    appendMarkdown(text: string): this {
+      this.value += text;
+      return this;
+    }
+    appendCodeblock(code: string, language?: string): this {
+      this.value += `\n\`\`\`${language ?? ''}\n${code}\n\`\`\`\n`;
+      return this;
+    }
+  }
+
+  class MockHover {
+    constructor(readonly contents: MockMarkdownString, readonly range?: MockRange) {}
+  }
+
+  class MockParameterInformation {
+    constructor(readonly label: string) {}
+  }
+
+  class MockSignatureInformation {
+    parameters: MockParameterInformation[] = [];
+    constructor(readonly label: string, readonly documentation?: MockMarkdownString) {}
+  }
+
+  class MockSignatureHelp {
+    signatures: MockSignatureInformation[] = [];
+    activeSignature = 0;
+    activeParameter = 0;
+  }
+
+  class MockWorkspaceEdit {
+    readonly edits: Array<{ uri: MockUri; range: MockRange; newText: string }> = [];
+    replace(uri: MockUri, range: MockRange, newText: string): void {
+      this.edits.push({ uri, range, newText });
+    }
+  }
+
+  class MockTextEdit {
+    constructor(readonly range: MockRange, readonly newText: string) {}
+    static replace(range: MockRange, newText: string): MockTextEdit {
+      return new MockTextEdit(range, newText);
+    }
+  }
+
+  class MockCodeAction {
+    edit?: MockWorkspaceEdit;
+    diagnostics?: MockDiagnostic[];
+    isPreferred?: boolean;
+    constructor(readonly title: string, readonly kind?: string) {}
+  }
+
+  class MockDocumentSymbol {
+    constructor(
+      readonly name: string,
+      readonly detail: string,
+      readonly kind: number,
+      readonly range: MockRange,
+      readonly selectionRange: MockRange,
+    ) {}
+  }
+
+  class MockRelativePattern {
+    constructor(readonly base: { uri: MockUri }, readonly pattern: string) {}
+  }
+
+  const events = {
+    onDidOpen: new MockEventEmitter<unknown>(),
+    onDidChange: new MockEventEmitter<{ document: unknown }>(),
+    onDidClose: new MockEventEmitter<unknown>(),
+    onDidSave: new MockEventEmitter<unknown>(),
+    onDidSelection: new MockEventEmitter<{ textEditor: unknown; selections: MockSelection[] }>(),
+    onDidTheme: new MockEventEmitter<{ kind: number }>(),
+    onDidConfig: new MockEventEmitter<{ affectsConfiguration(section: string): boolean }>(),
+    onDidTrust: new MockEventEmitter<void>(),
+    onDidFolders: new MockEventEmitter<{ added: unknown[]; removed: unknown[] }>(),
+  };
+
+  return {
+    MockEventEmitter,
+    MockUri,
+    MockPosition,
+    MockRange,
+    MockSelection,
+    MockLocation,
+    MockDiagnosticRelatedInformation,
+    MockDiagnostic,
+    MockCompletionItem,
+    MockSnippetString,
+    MockMarkdownString,
+    MockHover,
+    MockParameterInformation,
+    MockSignatureInformation,
+    MockSignatureHelp,
+    MockWorkspaceEdit,
+    MockTextEdit,
+    MockCodeAction,
+    MockDocumentSymbol,
+    MockRelativePattern,
+    state: {
+      isTrusted: true,
+      activeThemeKind: 1,
+      envLanguage: 'en',
+      config: new Map<string, unknown>(),
+      workspaceFolders: [] as Array<{ name: string; uri: MockUri; index: number }>,
+      textDocuments: [] as MockTextDocument[],
+      visibleTextEditors: [] as MockTextEditor[],
+      activeTextEditor: undefined as MockTextEditor | undefined,
+      commands: new Map<string, (...args: unknown[]) => unknown>(),
+      providers: {
+        completion: [] as Array<{ provideCompletionItems: (...args: unknown[]) => Promise<unknown> }>,
+        hover: [] as Array<{ provideHover: (...args: unknown[]) => unknown }>,
+        signature: [] as Array<{ provideSignatureHelp: (...args: unknown[]) => unknown }>,
+        definition: [] as Array<{ provideDefinition: (...args: unknown[]) => unknown }>,
+        reference: [] as Array<{ provideReferences: (...args: unknown[]) => unknown }>,
+        rename: [] as Array<{
+          prepareRename: (...args: unknown[]) => unknown;
+          provideRenameEdits: (...args: unknown[]) => Promise<unknown>;
+        }>,
+        codeAction: [] as Array<{ provideCodeActions: (...args: unknown[]) => unknown }>,
+        formatting: [] as Array<{ provideDocumentFormattingEdits: (...args: unknown[]) => Promise<unknown> }>,
+        symbol: [] as Array<{ provideDocumentSymbols: (...args: unknown[]) => unknown }>,
+      },
+      diagnosticsMap: new Map<string, MockDiagnostic[]>(),
+      outputLines: [] as string[],
+      infoMessages: [] as string[],
+      warningMessages: [] as string[],
+      errorMessages: [] as string[],
+      openDialogResult: undefined as MockUri[] | undefined,
+      saveDialogResult: undefined as MockUri | undefined,
+      quickPickResult: undefined as unknown,
+      createdPanels: [] as Array<{
+        viewType: string;
+        title: string;
+        webview: {
+          cspSource: string;
+          html: string;
+          options: Record<string, unknown>;
+          postedMessages: unknown[];
+          receiveMessage(raw: unknown): void;
+          asWebviewUri(uri: MockUri): MockUri;
+          postMessage(msg: unknown): Promise<boolean>;
+          onDidReceiveMessage(cb: Listener<unknown>): { dispose(): void };
+        };
+        visible: boolean;
+        disposed: boolean;
+        fireViewState(visible: boolean): void;
+        reveal(): void;
+        dispose(): void;
+      }>,
+      untitledSeq: 0,
+      events,
+    },
+  };
+});
+
+const {
+  MockUri,
+  MockPosition,
+  MockRange,
+  MockSelection,
+  MockSnippetString,
+  state: mockState,
+} = mock;
+
+type MockUri = InstanceType<typeof mock.MockUri>;
+type MockPosition = InstanceType<typeof mock.MockPosition>;
+type MockRange = InstanceType<typeof mock.MockRange>;
+type MockSelection = InstanceType<typeof mock.MockSelection>;
+type MockLocation = InstanceType<typeof mock.MockLocation>;
+type MockDiagnostic = InstanceType<typeof mock.MockDiagnostic>;
+type MockCompletionItem = InstanceType<typeof mock.MockCompletionItem>;
+type MockHover = InstanceType<typeof mock.MockHover>;
+type MockWorkspaceEdit = InstanceType<typeof mock.MockWorkspaceEdit>;
+type MockTextEdit = InstanceType<typeof mock.MockTextEdit>;
+type MockCodeAction = InstanceType<typeof mock.MockCodeAction>;
+type MockDocumentSymbol = InstanceType<typeof mock.MockDocumentSymbol>;
+
+interface MockTextDocument {
+  readonly uri: MockUri;
+  readonly languageId: string;
+  version: number;
+  getText(): string;
+  setText(next: string, nextVersion?: number): void;
+  positionAt(offset: number): MockPosition;
+  offsetAt(position: MockPosition): number;
+}
+
+function createMockDocument(uri: MockUri, text: string, languageId = 'reactive-md', version = 1): MockTextDocument {
+  let content = text;
+  let lineIndex = buildLineIndex(content);
+  const doc: MockTextDocument = {
+    uri,
+    languageId,
+    version,
+    getText: () => content,
+    setText(next: string, nextVersion?: number) {
+      content = next;
+      lineIndex = buildLineIndex(content);
+      doc.version = nextVersion ?? doc.version + 1;
+    },
+    positionAt(offset: number) {
+      const p = positionAt(lineIndex, offset);
+      return new MockPosition(p.line, p.character);
+    },
+    offsetAt(position: MockPosition) {
+      return offsetAt(lineIndex, { line: position.line, character: position.character });
+    },
+  };
+  return doc;
+}
+
+interface MockTextEditor {
+  readonly document: MockTextDocument;
+  selection: MockSelection;
+  revealedRanges: MockRange[];
+  revealRange(range: MockRange, _revealType?: number): void;
+}
+
+function createMockEditor(doc: MockTextDocument): MockTextEditor {
+  return {
+    document: doc,
+    selection: new MockSelection(new MockPosition(0, 0), new MockPosition(0, 0)),
+    revealedRanges: [],
+    revealRange(range: MockRange) {
+      this.revealedRanges.push(range);
+    },
+  };
+}
+
+vi.mock('vscode', () => ({
+  Uri: mock.MockUri,
+  Position: mock.MockPosition,
+  Range: mock.MockRange,
+  Selection: mock.MockSelection,
+  Location: mock.MockLocation,
+  Diagnostic: mock.MockDiagnostic,
+  DiagnosticRelatedInformation: mock.MockDiagnosticRelatedInformation,
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+  CompletionItem: mock.MockCompletionItem,
+  CompletionItemKind: {
+    Keyword: 13,
+    Property: 9,
+    Variable: 5,
+    Value: 11,
+    Function: 2,
+  },
+  SnippetString: mock.MockSnippetString,
+  MarkdownString: mock.MockMarkdownString,
+  Hover: mock.MockHover,
+  ParameterInformation: mock.MockParameterInformation,
+  SignatureInformation: mock.MockSignatureInformation,
+  SignatureHelp: mock.MockSignatureHelp,
+  WorkspaceEdit: mock.MockWorkspaceEdit,
+  TextEdit: mock.MockTextEdit,
+  CodeAction: mock.MockCodeAction,
+  CodeActionKind: { QuickFix: 'quickfix' },
+  DocumentSymbol: mock.MockDocumentSymbol,
+  SymbolKind: {
+    String: 14,
+    Struct: 22,
+    Function: 11,
+    Variable: 12,
+  },
+  ViewColumn: { Active: -1, Beside: -2, One: 1 },
+  TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+  ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
+  ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
+  RelativePattern: mock.MockRelativePattern,
+  env: {
+    get language() {
+      return mock.state.envLanguage;
+    },
+  },
+  workspace: {
+    get isTrusted() {
+      return mock.state.isTrusted;
+    },
+    get workspaceFolders() {
+      return mock.state.workspaceFolders;
+    },
+    get textDocuments() {
+      return mock.state.textDocuments;
+    },
+    fs: {
+      async readFile(uri: MockUri) {
+        return readFileSync(uri.fsPath);
+      },
+    },
+    getWorkspaceFolder(uri: MockUri) {
+      if (uri.scheme !== 'file') return undefined;
+      const norm = uri.fsPath.toLowerCase();
+      return mock.state.workspaceFolders.find((f) =>
+        norm.startsWith(f.uri.fsPath.toLowerCase()),
+      );
+    },
+    getConfiguration(section?: string) {
+      const prefix = section ? `${section}.` : '';
+      return {
+        get<T>(key: string, defaultValue?: T): T {
+          const fullKey = `${prefix}${key}`;
+          return (mock.state.config.has(fullKey) ? mock.state.config.get(fullKey) : defaultValue) as T;
+        },
+        async update(key: string, value: unknown) {
+          mock.state.config.set(`${prefix}${key}`, value);
+        },
+      };
+    },
+    createFileSystemWatcher() {
+      const createE = new mock.MockEventEmitter<MockUri>();
+      const changeE = new mock.MockEventEmitter<MockUri>();
+      const deleteE = new mock.MockEventEmitter<MockUri>();
+      return {
+        onDidCreate: createE.event,
+        onDidChange: changeE.event,
+        onDidDelete: deleteE.event,
+        dispose() {
+          createE.dispose();
+          changeE.dispose();
+          deleteE.dispose();
+        },
+      };
+    },
+    async openTextDocument(arg: { language?: string; content?: string } | MockUri) {
+      if (arg instanceof mock.MockUri) {
+        return createMockDocument(arg, readFileSync(arg.fsPath, 'utf8'));
+      }
+      mock.state.untitledSeq += 1;
+      const uri = mock.MockUri.parse(`untitled:Untitled-${mock.state.untitledSeq}.reactive.md`);
+      const doc = createMockDocument(uri, arg.content ?? '', arg.language ?? 'reactive-md', 1);
+      mock.state.textDocuments.push(doc);
+      return doc;
+    },
+    onDidOpenTextDocument: mock.state.events.onDidOpen.event,
+    onDidChangeTextDocument: mock.state.events.onDidChange.event,
+    onDidCloseTextDocument: mock.state.events.onDidClose.event,
+    onDidSaveTextDocument: mock.state.events.onDidSave.event,
+    onDidChangeConfiguration: mock.state.events.onDidConfig.event,
+    onDidGrantWorkspaceTrust: mock.state.events.onDidTrust.event,
+    onDidChangeWorkspaceFolders: mock.state.events.onDidFolders.event,
+  },
+  window: {
+    get activeColorTheme() {
+      return { kind: mock.state.activeThemeKind };
+    },
+    get activeTextEditor() {
+      return mock.state.activeTextEditor;
+    },
+    get visibleTextEditors() {
+      return mock.state.visibleTextEditors;
+    },
+    createOutputChannel(_name: string) {
+      return {
+        appendLine(line: string) {
+          mock.state.outputLines.push(line);
+        },
+        clear() {
+          mock.state.outputLines.length = 0;
+        },
+        show() {},
+        dispose() {},
+      };
+    },
+    showInformationMessage(msg: string) {
+      mock.state.infoMessages.push(msg);
+      return Promise.resolve(undefined);
+    },
+    showWarningMessage(msg: string) {
+      mock.state.warningMessages.push(msg);
+      return Promise.resolve(undefined);
+    },
+    showErrorMessage(msg: string) {
+      mock.state.errorMessages.push(msg);
+      return Promise.resolve(undefined);
+    },
+    showOpenDialog() {
+      return Promise.resolve(mock.state.openDialogResult);
+    },
+    showSaveDialog() {
+      return Promise.resolve(mock.state.saveDialogResult);
+    },
+    showQuickPick() {
+      return Promise.resolve(mock.state.quickPickResult);
+    },
+    async showTextDocument(doc: MockTextDocument) {
+      const editor = createMockEditor(doc);
+      mock.state.activeTextEditor = editor;
+      mock.state.visibleTextEditors = [editor];
+      return editor;
+    },
+    createWebviewPanel(
+      viewType: string,
+      title: string,
+      _showOptions: unknown,
+      options: Record<string, unknown>,
+    ) {
+      const recvEmitter = new mock.MockEventEmitter<unknown>();
+      const viewEmitter = new mock.MockEventEmitter<{ webviewPanel: unknown }>();
+      const disposeEmitter = new mock.MockEventEmitter<void>();
+      const webview = {
+        cspSource: 'https://file+.vscode-resource.vscode-cdn.net',
+        html: '',
+        options,
+        postedMessages: [] as unknown[],
+        receiveMessage(raw: unknown) {
+          recvEmitter.fire(raw);
+        },
+        asWebviewUri(uri: MockUri) {
+          const encoded = encodeURIComponent(uri.fsPath.replace(/\\/g, '/'));
+          return new mock.MockUri('https', uri.fsPath, `https://file+.vscode-resource.vscode-cdn.net/${encoded}`);
+        },
+        postMessage(msg: unknown) {
+          webview.postedMessages.push(msg);
+          return Promise.resolve(true);
+        },
+        onDidReceiveMessage: recvEmitter.event,
+      };
+      const panel = {
+        viewType,
+        title,
+        webview,
+        visible: true,
+        disposed: false,
+        onDidChangeViewState: viewEmitter.event,
+        onDidDispose: disposeEmitter.event,
+        fireViewState(visible: boolean) {
+          panel.visible = visible;
+          viewEmitter.fire({ webviewPanel: panel });
+        },
+        reveal() {
+          panel.visible = true;
+        },
+        dispose() {
+          if (panel.disposed) return;
+          panel.disposed = true;
+          disposeEmitter.fire();
+          recvEmitter.dispose();
+          viewEmitter.dispose();
+          disposeEmitter.dispose();
+        },
+      };
+      mock.state.createdPanels.push(panel);
+      return panel;
+    },
+    onDidChangeTextEditorSelection: mock.state.events.onDidSelection.event,
+    onDidChangeActiveColorTheme: mock.state.events.onDidTheme.event,
+  },
+  languages: {
+    createDiagnosticCollection(_name: string) {
+      return {
+        set(uri: MockUri, items: MockDiagnostic[]) {
+          mock.state.diagnosticsMap.set(uri.toString(), items);
+        },
+        delete(uri: MockUri) {
+          mock.state.diagnosticsMap.delete(uri.toString());
+        },
+        dispose() {
+          mock.state.diagnosticsMap.clear();
+        },
+      };
+    },
+    registerCompletionItemProvider(_sel: unknown, provider: { provideCompletionItems: (...args: unknown[]) => Promise<unknown> }) {
+      mock.state.providers.completion.push(provider);
+      return { dispose() {} };
+    },
+    registerHoverProvider(_sel: unknown, provider: { provideHover: (...args: unknown[]) => unknown }) {
+      mock.state.providers.hover.push(provider);
+      return { dispose() {} };
+    },
+    registerSignatureHelpProvider(_sel: unknown, provider: { provideSignatureHelp: (...args: unknown[]) => unknown }) {
+      mock.state.providers.signature.push(provider);
+      return { dispose() {} };
+    },
+    registerDefinitionProvider(_sel: unknown, provider: { provideDefinition: (...args: unknown[]) => unknown }) {
+      mock.state.providers.definition.push(provider);
+      return { dispose() {} };
+    },
+    registerReferenceProvider(_sel: unknown, provider: { provideReferences: (...args: unknown[]) => unknown }) {
+      mock.state.providers.reference.push(provider);
+      return { dispose() {} };
+    },
+    registerRenameProvider(
+      _sel: unknown,
+      provider: {
+        prepareRename: (...args: unknown[]) => unknown;
+        provideRenameEdits: (...args: unknown[]) => Promise<unknown>;
+      },
+    ) {
+      mock.state.providers.rename.push(provider);
+      return { dispose() {} };
+    },
+    registerCodeActionsProvider(_sel: unknown, provider: { provideCodeActions: (...args: unknown[]) => unknown }) {
+      mock.state.providers.codeAction.push(provider);
+      return { dispose() {} };
+    },
+    registerDocumentFormattingEditProvider(_sel: unknown, provider: { provideDocumentFormattingEdits: (...args: unknown[]) => Promise<unknown> }) {
+      mock.state.providers.formatting.push(provider);
+      return { dispose() {} };
+    },
+    registerDocumentSymbolProvider(_sel: unknown, provider: { provideDocumentSymbols: (...args: unknown[]) => unknown }) {
+      mock.state.providers.symbol.push(provider);
+      return { dispose() {} };
+    },
+  },
+  commands: {
+    registerCommand(id: string, handler: (...args: unknown[]) => unknown) {
+      mock.state.commands.set(id, handler);
+      return { dispose() {} };
+    },
+    async executeCommand(id: string, ...args: unknown[]) {
+      const handler = mock.state.commands.get(id);
+      return handler ? handler(...args) : undefined;
+    },
+  },
+}));
+
+import { activate, deactivate } from '../src/extension';
+import { ProjectManager } from '../src/project/project-manager';
+import { readReactiveMdConfig } from '../src/vscode/config';
+import { PreviewManager } from '../src/vscode/preview-manager';
+
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const CANCEL_TOKEN = { isCancellationRequested: false };
+
+async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('Timed out waiting for condition.');
+}
+
+function makeExtensionContext(globalStoragePath: string) {
+  return {
+    extensionPath: repoRoot,
+    globalStorageUri: MockUri.file(globalStoragePath),
+    subscriptions: [] as Array<{ dispose(): void }>,
+  };
+}
+
+describe('VS Code extension host integration', () => {
+  let tmpDir: string;
+  let storageDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vscode-host-'));
+    storageDir = path.join(tmpDir, 'storage');
+
+    mockState.isTrusted = true;
+    mockState.activeThemeKind = 1;
+    mockState.envLanguage = 'en';
+    mockState.config.clear();
+    mockState.workspaceFolders = [{ name: 'ws', uri: MockUri.file(tmpDir), index: 0 }];
+    mockState.textDocuments = [];
+    mockState.visibleTextEditors = [];
+    mockState.activeTextEditor = undefined;
+    mockState.commands.clear();
+    mockState.providers.completion = [];
+    mockState.providers.hover = [];
+    mockState.providers.signature = [];
+    mockState.providers.definition = [];
+    mockState.providers.reference = [];
+    mockState.providers.rename = [];
+    mockState.providers.codeAction = [];
+    mockState.providers.formatting = [];
+    mockState.providers.symbol = [];
+    mockState.diagnosticsMap.clear();
+    mockState.outputLines = [];
+    mockState.infoMessages = [];
+    mockState.warningMessages = [];
+    mockState.errorMessages = [];
+    mockState.openDialogResult = undefined;
+    mockState.saveDialogResult = undefined;
+    mockState.quickPickResult = undefined;
+    mockState.createdPanels = [];
+    mockState.untitledSeq = 0;
+  });
+
+  afterEach(async () => {
+    await deactivate();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('syncs diagnostics with UTF-16 & macro relatedInformation, clears on fix, and reclaims session on close', async () => {
+    const docPath = path.join(tmpDir, 'macro-test.reactive.md');
+    const broken = [
+      '<!-- reactive-md: local-draft-4 + macros -->',
+      '# 标题 😀',
+      '',
+      '<macro name="alpha" params="amount">',
+      'Value: {{ amount + unknownVar }}',
+      '</macro>',
+      '<use macro="alpha" amount="1">',
+    ].join('\r\n');
+    const doc = createMockDocument(MockUri.file(docPath), broken, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    const editor = createMockEditor(doc);
+    mockState.activeTextEditor = editor;
+    mockState.visibleTextEditors = [editor];
+
+    await activate(makeExtensionContext(storageDir) as never);
+
+    await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString())?.length ?? 0) > 0);
+    const diags = mockState.diagnosticsMap.get(doc.uri.toString()) ?? [];
+    expect(diags.length).toBeGreaterThan(0);
+    const scopeDiag = diags.find((d) => d.code === 'local.macro.scope');
+    expect(scopeDiag).toBeDefined();
+    expect(scopeDiag!.source).toBe('ReactiveMD');
+    // Verify exact UTF-16 line & column mapping across CRLF + CJK + emoji.
+    const unknownOffset = broken.indexOf('unknownVar');
+    const expectedPos = positionAt(buildLineIndex(broken), unknownOffset);
+    expect(scopeDiag!.range.start.line).toBe(expectedPos.line);
+    expect(scopeDiag!.range.start.character).toBe(expectedPos.character);
+    // Verify macro definition & call-site relatedInformation chain.
+    expect(scopeDiag!.relatedInformation).toBeDefined();
+    expect(scopeDiag!.relatedInformation!.length).toBe(2);
+    expect(scopeDiag!.relatedInformation!.some((r) => /definition/i.test(r.message))).toBe(true);
+    expect(scopeDiag!.relatedInformation!.some((r) => /call site|<use>/i.test(r.message))).toBe(true);
+
+    // Fix the document -> diagnostics clear.
+    const fixed = [
+      '# 标题 😀',
+      '',
+      '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="25">',
+      '',
+      'Rate: {{ rate }}',
+    ].join('\r\n');
+    doc.setText(fixed, 2);
+    mockState.events.onDidChange.fire({ document: doc });
+
+    await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString())?.length ?? 0) === 0);
+    expect(mockState.diagnosticsMap.get(doc.uri.toString())).toEqual([]);
+
+    // Close the document -> diagnostics deleted & worker session reclaimed.
+    mockState.events.onDidClose.fire(doc);
+    await waitFor(() => !mockState.diagnosticsMap.has(doc.uri.toString()));
+    await new Promise((r) => setTimeout(r, 80));
+
+    await mockState.commands.get('reactiveMd.showRuntimeInfo')?.();
+    expect(mockState.outputLines.some((l) => l.includes('Active Worker Sessions: 0'))).toBe(true);
+  });
+
+  it('wires Completion (with snippet $0), Hover, Definition, References, Rename, QuickFix, Format, and Symbols', async () => {
+    const docPath = path.join(tmpDir, 'providers.reactive.md');
+    const source = [
+      '# Report',
+      '',
+      '<slider   bind="rate" label="Rate" min="0" max="100" step="1" initial="10" >',
+      '',
+      'Doubled: {{ rate * 2 }}',
+      '',
+      '<sli',
+    ].join('\n');
+    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    const editor = createMockEditor(doc);
+    mockState.activeTextEditor = editor;
+    mockState.visibleTextEditors = [editor];
+
+    await activate(makeExtensionContext(storageDir) as never);
+    await waitFor(() => {
+      const syms = mockState.providers.symbol[0]?.provideDocumentSymbols(doc) as unknown[] | undefined;
+      return Array.isArray(syms) && syms.length > 0;
+    });
+
+    // Symbols: heading + binding.
+    const symbols = mockState.providers.symbol[0].provideDocumentSymbols(doc) as MockDocumentSymbol[];
+    expect(symbols.some((s) => s.name === 'Report')).toBe(true);
+    expect(symbols.some((s) => s.name === 'rate')).toBe(true);
+
+    // Hover on `slider` tag.
+    const sliderPos = doc.positionAt(source.indexOf('slider') + 2);
+    const hover = mockState.providers.hover[0].provideHover(doc, sliderPos, CANCEL_TOKEN) as MockHover | undefined;
+    expect(hover).toBeDefined();
+    expect(hover?.contents.value.toLowerCase()).toContain('slider');
+
+    // Definition & References on `rate` reference inside `{{ rate * 2 }}`.
+    const refOffset = source.indexOf('{{ rate') + 4;
+    const refPos = doc.positionAt(refOffset);
+    const def = mockState.providers.definition[0].provideDefinition(doc, refPos, CANCEL_TOKEN) as MockLocation | undefined;
+    expect(def).toBeDefined();
+    expect(def?.range.start.line).toBe(2);
+
+    const refs = mockState.providers.reference[0].provideReferences(
+      doc,
+      refPos,
+      { includeDeclaration: true },
+      CANCEL_TOKEN,
+    ) as MockLocation[];
+    expect(refs.length).toBeGreaterThanOrEqual(2);
+
+    // Completion on `<sli` -> returns completion items (snippet `$0` when cursorOffset present).
+    const compPos = doc.positionAt(source.length);
+    const completions = (await mockState.providers.completion[0].provideCompletionItems(
+      doc,
+      compPos,
+      CANCEL_TOKEN,
+    )) as MockCompletionItem[];
+    expect(completions.length).toBeGreaterThan(0);
+    const sliderComp = completions.find((c) => c.label === 'slider');
+    expect(sliderComp).toBeDefined();
+    if (sliderComp?.insertText instanceof MockSnippetString) {
+      expect(sliderComp.insertText.value).toContain('$0');
+    }
+
+    // Rename `rate` -> `score`.
+    const prep = mockState.providers.rename[0].prepareRename(doc, refPos, CANCEL_TOKEN) as {
+      range: MockRange;
+      placeholder: string;
+    };
+    expect(prep.placeholder).toBe('rate');
+
+    const renameEdit = (await mockState.providers.rename[0].provideRenameEdits(
+      doc,
+      refPos,
+      'score',
+      CANCEL_TOKEN,
+    )) as MockWorkspaceEdit | undefined;
+    expect(renameEdit).toBeDefined();
+    expect(renameEdit!.edits.length).toBeGreaterThanOrEqual(2);
+    expect(renameEdit!.edits.every((e) => e.newText === 'score')).toBe(true);
+
+    // Format returns edit when changed === true.
+    const cleanSource = [
+      '# Report',
+      '',
+      '<slider   bind="rate" label="Rate" min="0" max="100" step="1" initial="10" >',
+      '',
+      'Doubled: {{ rate * 2 }}',
+    ].join('\n');
+    doc.setText(cleanSource, 2);
+    mockState.events.onDidChange.fire({ document: doc });
+    await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString())?.length ?? 0) === 0);
+
+    const fmtEdits = (await mockState.providers.formatting[0].provideDocumentFormattingEdits(
+      doc,
+      {},
+      CANCEL_TOKEN,
+    )) as MockTextEdit[];
+    expect(fmtEdits).toHaveLength(1);
+    expect(fmtEdits[0].newText).toContain('<slider bind="rate"');
+
+    // QuickFix provider returns valid QuickFix actions on diagnostic range.
+    const typoSource = '<slider bind="rate" labl="Rate" min="0" max="10" initial="5">';
+    doc.setText(typoSource, 3);
+    mockState.events.onDidChange.fire({ document: doc });
+    await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString())?.length ?? 0) > 0);
+    const diagList = mockState.diagnosticsMap.get(doc.uri.toString()) ?? [];
+    const actions = mockState.providers.codeAction[0].provideCodeActions(
+      doc,
+      diagList[0].range,
+      { diagnostics: diagList },
+      CANCEL_TOKEN,
+    ) as MockCodeAction[];
+    expect(Array.isArray(actions)).toBe(true);
+    for (const action of actions) {
+      expect(action.kind).toBe('quickfix');
+      expect(action.edit).toBeDefined();
+    }
+  });
+
+  it('opens preview with strict CSP, sends assetUris on ready, drops spoofed/stale messages, handles sourceNavigate and stateSnapshot', async () => {
+    const imgDir = path.join(tmpDir, 'img');
+    const docPath = path.join(tmpDir, 'preview.reactive.md');
+    mkdirSync(imgDir, { recursive: true });
+    writeFileSync(path.join(imgDir, 'chart.png'), TINY_PNG);
+    writeFileSync(path.join(imgDir, 'icon.svg'), '<svg></svg>', 'utf8');
+
+    const source = [
+      '# Preview Doc',
+      '',
+      '![chart](./img/chart.png)',
+      '![icon](./img/icon.svg)',
+      '',
+      '<slider bind="x" label="X" min="0" max="10" step="1" initial="3">',
+    ].join('\n');
+    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    const editor = createMockEditor(doc);
+    mockState.activeTextEditor = editor;
+    mockState.visibleTextEditors = [editor];
+
+    await activate(makeExtensionContext(storageDir) as never);
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+
+    expect(mockState.createdPanels).toHaveLength(1);
+    const panel = mockState.createdPanels[0];
+
+    // Verify strict CSP with nonce.
+    expect(panel.webview.html).toContain("default-src 'none'");
+    expect(panel.webview.html).toContain("connect-src 'none'");
+    const nonceMatch = panel.webview.html.match(/script-src 'nonce-([A-Za-z0-9_-]+)'/);
+    expect(nonceMatch).not.toBeNull();
+    const nonce = nonceMatch![1];
+    expect(panel.webview.html).toContain(`<script nonce="${nonce}" src=`);
+
+    // Simulate webview `ready` handshake.
+    panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      panel.webview.postedMessages.some(
+        (m) => typeof m === 'object' && m !== null && (m as { type?: string }).type === 'renderSnapshot',
+      ),
+    );
+
+    const snapshotMsg = panel.webview.postedMessages.find(
+      (m) => (m as { type?: string }).type === 'renderSnapshot',
+    ) as {
+      doc: { uri: string; openInstanceId: string; revision: number; configKey: string };
+      assetUris: Record<string, string>;
+    };
+
+    expect(snapshotMsg.assetUris['./img/chart.png']).toContain('https://file+.vscode-resource.vscode-cdn.net/');
+    expect(snapshotMsg.assetUris['./img/icon.svg']).toBeUndefined();
+
+    // Spoofed / wrong-document / stale-revision sourceNavigate must be ignored.
+    const startOffset = source.indexOf('# Preview');
+    panel.webview.receiveMessage({
+      type: 'sourceNavigate',
+      doc: { ...snapshotMsg.doc, uri: 'file:///other.reactive.md' },
+      range: { start: startOffset, end: startOffset + 5 },
+    });
+    panel.webview.receiveMessage({
+      type: 'sourceNavigate',
+      doc: { ...snapshotMsg.doc, revision: 999 },
+      range: { start: startOffset, end: startOffset + 5 },
+    });
+    panel.webview.receiveMessage({ type: 'not-a-valid-type' });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(editor.revealedRanges).toHaveLength(0);
+
+    // Valid sourceNavigate reveals exact UTF-16 range.
+    const targetStart = source.indexOf('Preview Doc');
+    panel.webview.receiveMessage({
+      type: 'sourceNavigate',
+      doc: snapshotMsg.doc,
+      range: { start: targetStart, end: targetStart + 7 },
+    });
+    await waitFor(() => editor.revealedRanges.length === 1);
+    expect(editor.selection.start).toEqual(doc.positionAt(targetStart));
+    expect(editor.selection.end).toEqual(doc.positionAt(targetStart + 7));
+
+    // Export state snapshot via PreviewManager with identity check (reject stale, accept exact).
+    const pm = new PreviewManager({
+      extensionPath: repoRoot,
+      projectManager: new ProjectManager({ cacheDir: path.join(storageDir, 'pm-test') }),
+      outputChannel: {
+        appendLine() {},
+        clear() {},
+        show() {},
+        dispose() {},
+      } as never,
+    });
+    try {
+      pm.openOrReveal(doc as never, -2, {
+        doc: snapshotMsg.doc,
+        compiled: null,
+        source,
+      });
+      const testPanel = mockState.createdPanels[mockState.createdPanels.length - 1];
+      testPanel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+
+      const pendingSnap = pm.requestStateSnapshot(doc.uri.toString(), snapshotMsg.doc, 2000);
+      const reqMsg = testPanel.webview.postedMessages.find(
+        (m) => typeof m === 'object' && m !== null && (m as { type?: string }).type === 'requestStateSnapshot',
+      ) as { requestId: string; doc: typeof snapshotMsg.doc };
+      expect(reqMsg).toBeDefined();
+
+      // Stale revision response is rejected.
+      testPanel.webview.receiveMessage({
+        type: 'stateSnapshot',
+        requestId: reqMsg.requestId,
+        doc: { ...snapshotMsg.doc, revision: snapshotMsg.doc.revision + 1 },
+        state: { parameters: { x: 999 } },
+      });
+      // Exact revision response resolves.
+      testPanel.webview.receiveMessage({
+        type: 'stateSnapshot',
+        requestId: reqMsg.requestId,
+        doc: snapshotMsg.doc,
+        state: { parameters: { x: 7 } },
+      });
+      const resolved = await pendingSnap;
+      expect(resolved?.state.parameters).toEqual({ x: 7 });
+    } finally {
+      pm.dispose();
+    }
+  });
+
+  it('imports CSV dataset into a new untitled document and preserves active editor on error', async () => {
+    const activePath = path.join(tmpDir, 'active.reactive.md');
+    const activeDoc = createMockDocument(MockUri.file(activePath), '# Keep Me', 'reactive-md', 1);
+    mockState.textDocuments = [activeDoc];
+    const activeEditor = createMockEditor(activeDoc);
+    mockState.activeTextEditor = activeEditor;
+    mockState.visibleTextEditors = [activeEditor];
+
+    await activate(makeExtensionContext(storageDir) as never);
+
+    // Cancelled dialog preserves active editor.
+    mockState.openDialogResult = undefined;
+    await mockState.commands.get('reactiveMd.importDataset')?.();
+    expect(mockState.activeTextEditor.document.getText()).toBe('# Keep Me');
+
+    // Valid CSV creates new untitled reactive-md doc.
+    const csvPath = path.join(tmpDir, 'sales.csv');
+    writeFileSync(csvPath, 'region,amount\nNorth,120\nSouth,80\n', 'utf8');
+    mockState.openDialogResult = [MockUri.file(csvPath)];
+    await mockState.commands.get('reactiveMd.importDataset')?.();
+
+    expect(mockState.activeTextEditor.document.uri.scheme).toBe('untitled');
+    expect(mockState.activeTextEditor.document.languageId).toBe('reactive-md');
+    expect(mockState.activeTextEditor.document.getText()).toContain('sales');
+    expect(activeDoc.getText()).toBe('# Keep Me');
+
+    // Read error leaves active editor untouched and displays error message.
+    const editorBeforeErr = mockState.activeTextEditor;
+    mockState.openDialogResult = [MockUri.file(path.join(tmpDir, 'missing.csv'))];
+    await mockState.commands.get('reactiveMd.importDataset')?.();
+    expect(mockState.activeTextEditor).toBe(editorBeforeErr);
+    expect(mockState.errorMessages.some((m) => /Failed to read dataset file/i.test(m))).toBe(true);
+  });
+
+  it('blocks project extensions and ignores custom pdf.executablePath in Restricted Mode', async () => {
+    mockState.isTrusted = false;
+    mockState.config.set('reactiveMd.projectExtensions.enabled', true);
+    mockState.config.set('reactiveMd.pdf.executablePath', '/custom/chromium');
+
+    await activate(makeExtensionContext(storageDir) as never);
+
+    const cfg = readReactiveMdConfig(MockUri.file(path.join(tmpDir, 'doc.reactive.md')) as never);
+    expect(cfg.isTrusted).toBe(false);
+    expect(cfg.projectExtensions.enabled).toBe(false);
+    expect(cfg.projectExtensions.blockedByTrust).toBe(true);
+    expect(cfg.pdfExecutablePath).toBeUndefined();
+    expect(cfg.pdfExecutableBlockedByTrust).toBe(true);
+
+    // Enable command must refuse in Restricted Mode.
+    await mockState.commands.get('reactiveMd.enableProjectExtensions')?.();
+    expect(mockState.errorMessages.some((m) => /Restricted Mode/i.test(m))).toBe(true);
+
+    // Reload command must refuse in Restricted Mode.
+    mockState.errorMessages = [];
+    await mockState.commands.get('reactiveMd.reloadProjectExtensions')?.();
+    expect(mockState.errorMessages.some((m) => /Restricted Mode/i.test(m))).toBe(true);
+  });
+});

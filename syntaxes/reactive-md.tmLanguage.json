@@ -1,0 +1,424 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ReactiveMD",
+  "scopeName": "text.html.markdown.reactive-md",
+  "patterns": [
+    {
+      "include": "#fenced-code-block"
+    },
+    {
+      "include": "#inline-code"
+    },
+    {
+      "include": "#math-block"
+    },
+    {
+      "include": "#math-inline"
+    },
+    {
+      "include": "#html-comment"
+    },
+    {
+      "include": "#reactive-closing-tag"
+    },
+    {
+      "include": "#reactive-opening-tag"
+    },
+    {
+      "include": "#interpolation"
+    },
+    {
+      "include": "text.html.markdown"
+    }
+  ],
+  "repository": {
+    "fenced-code-block": {
+      "patterns": [
+        {
+          "name": "markup.fenced_code.block.markdown",
+          "begin": "^([ \\t]*)(`{3,})\\s*([a-zA-Z0-9_+-]*)(.*)$",
+          "beginCaptures": {
+            "2": {
+              "name": "punctuation.definition.markdown"
+            },
+            "3": {
+              "name": "fenced_code.block.language.markdown"
+            },
+            "4": {
+              "name": "fenced_code.block.language.attributes.markdown"
+            }
+          },
+          "end": "^[ \\t]*(\\2)[ \\t]*$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.markdown"
+            }
+          },
+          "contentName": "meta.embedded.block.code.reactive-md"
+        },
+        {
+          "name": "markup.fenced_code.block.markdown",
+          "begin": "^([ \\t]*)(~{3,})\\s*([a-zA-Z0-9_+-]*)(.*)$",
+          "beginCaptures": {
+            "2": {
+              "name": "punctuation.definition.markdown"
+            },
+            "3": {
+              "name": "fenced_code.block.language.markdown"
+            },
+            "4": {
+              "name": "fenced_code.block.language.attributes.markdown"
+            }
+          },
+          "end": "^[ \\t]*(\\2)[ \\t]*$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.markdown"
+            }
+          },
+          "contentName": "meta.embedded.block.code.reactive-md"
+        }
+      ]
+    },
+    "inline-code": {
+      "name": "markup.inline.raw.string.markdown",
+      "begin": "(?<!`)(`+)(?!`)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.raw.markdown"
+        }
+      },
+      "end": "(?<!`)(\\1)(?!`)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.raw.markdown"
+        }
+      }
+    },
+    "math-block": {
+      "name": "meta.embedded.block.math.reactive-md",
+      "begin": "\\$\\$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.math.begin.reactive-md"
+        }
+      },
+      "end": "\\$\\$",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.math.end.reactive-md"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#math-content"
+        }
+      ]
+    },
+    "math-inline": {
+      "name": "meta.embedded.inline.math.reactive-md",
+      "begin": "(?<![\\\\$])\\$(?![\\s$])",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.math.begin.reactive-md"
+        }
+      },
+      "end": "(?<![\\\\\\s$])\\$(?![$0-9])",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.math.end.reactive-md"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#math-content"
+        }
+      ]
+    },
+    "math-content": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.tex",
+          "match": "\\\\."
+        },
+        {
+          "name": "support.function.math.tex",
+          "match": "\\\\[a-zA-Z]+"
+        },
+        {
+          "name": "constant.numeric.math.tex",
+          "match": "\\b\\d+(?:\\.\\d+)?\\b"
+        },
+        {
+          "name": "punctuation.section.math.tex",
+          "match": "[{}()\\[\\]^_&]"
+        },
+        {
+          "name": "keyword.operator.math.tex",
+          "match": "[=+\\-*/<>]"
+        }
+      ]
+    },
+    "html-comment": {
+      "name": "comment.block.html.reactive-md",
+      "begin": "<!--",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.begin.html"
+        }
+      },
+      "end": "-->",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.end.html"
+        }
+      },
+      "patterns": [
+        {
+          "name": "meta.directive.reactive-md",
+          "match": "\\breactive-md\\s*:\\s*[^\\r\\n-]+(?:-[^\\r\\n-]+)*"
+        }
+      ]
+    },
+    "reactive-closing-tag": {
+      "name": "meta.tag.reactive-md",
+      "match": "(</)\\s*(?:(computed|const|external|dataset|macro|use|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge|callout|kpi|formula|live-value)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))\\s*(>)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.reactive-md"
+        },
+        "2": {
+          "name": "entity.name.tag.builtin.reactive-md"
+        },
+        "3": {
+          "name": "entity.name.tag.custom.reactive-md"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.reactive-md"
+        }
+      }
+    },
+    "reactive-opening-tag": {
+      "name": "meta.tag.reactive-md",
+      "begin": "(<)(?:(computed|const|external|dataset|macro|use|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge|callout|kpi|formula|live-value)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))(?=\\s|/?>|$)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.reactive-md"
+        },
+        "2": {
+          "name": "entity.name.tag.builtin.reactive-md"
+        },
+        "3": {
+          "name": "entity.name.tag.custom.reactive-md"
+        }
+      },
+      "end": "(/?>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.end.reactive-md"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#reactive-attribute"
+        }
+      ]
+    },
+    "reactive-attribute": {
+      "patterns": [
+        {
+          "name": "meta.attribute.reactive-md",
+          "begin": "([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*(=)\\s*(\")",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.other.attribute-name.reactive-md"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.reactive-md"
+            },
+            "3": {
+              "name": "punctuation.definition.string.begin.reactive-md"
+            }
+          },
+          "end": "(\")",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.reactive-md"
+            }
+          },
+          "contentName": "string.quoted.double.reactive-md",
+          "patterns": [
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
+          "name": "meta.attribute.reactive-md",
+          "begin": "([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*(=)\\s*(')",
+          "beginCaptures": {
+            "1": {
+              "name": "entity.other.attribute-name.reactive-md"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.reactive-md"
+            },
+            "3": {
+              "name": "punctuation.definition.string.begin.reactive-md"
+            }
+          },
+          "end": "(')",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.reactive-md"
+            }
+          },
+          "contentName": "string.quoted.single.reactive-md",
+          "patterns": [
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
+          "name": "meta.attribute.reactive-md",
+          "match": "([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*(=)\\s*([^\\s\"'=<>`/]+)",
+          "captures": {
+            "1": {
+              "name": "entity.other.attribute-name.reactive-md"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.reactive-md"
+            },
+            "3": {
+              "name": "string.unquoted.reactive-md"
+            }
+          }
+        },
+        {
+          "name": "entity.other.attribute-name.reactive-md",
+          "match": "[a-zA-Z_:][a-zA-Z0-9_.:-]*"
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.embedded.expression.reactive-md",
+      "begin": "\\{\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.reactive-md"
+        }
+      },
+      "end": "\\}\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.reactive-md"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#expr-string"
+        },
+        {
+          "include": "#expr-number"
+        },
+        {
+          "include": "#expr-constant"
+        },
+        {
+          "include": "#expr-item-index"
+        },
+        {
+          "include": "#expr-function"
+        },
+        {
+          "include": "#expr-operator"
+        },
+        {
+          "include": "#expr-punctuation"
+        },
+        {
+          "include": "#expr-identifier"
+        }
+      ]
+    },
+    "expr-string": {
+      "patterns": [
+        {
+          "name": "string.quoted.single.expression.reactive-md",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.reactive-md",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.expression.reactive-md",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.reactive-md",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "expr-number": {
+      "name": "constant.numeric.expression.reactive-md",
+      "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+    },
+    "expr-constant": {
+      "name": "constant.language.expression.reactive-md",
+      "match": "\\b(?:true|false|null)\\b"
+    },
+    "expr-item-index": {
+      "match": "\\b(item|index)\\b",
+      "captures": {
+        "1": {
+          "name": "variable.language.expression.reactive-md"
+        }
+      }
+    },
+    "expr-function": {
+      "name": "support.function.expression.reactive-md",
+      "match": "\\b(?:filter|map|sortBy|summarize|lookup|row|column|abs|sqrt|floor|ceil|round|sin|cos|tan|asin|acos|atan|exp|log|min|max|pow|clamp|len|contains|range|sum|average|minOf|maxOf|join|split|number|string|trim|lower|upper|startsWith|endsWith|replace|slice|ifBlank|formatNumber|formatPercent|formatScientific|formatCurrency|formatDate|dateCompare|dateDiff|dateAdd)(?=\\s*\\()"
+    },
+    "expr-operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.reactive-md",
+          "match": "===|!==|==|!=|<=|>="
+        },
+        {
+          "name": "keyword.operator.logical.reactive-md",
+          "match": "&&|\\|\\||\\?\\?|!"
+        },
+        {
+          "name": "keyword.operator.ternary.reactive-md",
+          "match": "\\?|:"
+        },
+        {
+          "name": "keyword.operator.comparison.reactive-md",
+          "match": "[<>]"
+        },
+        {
+          "name": "keyword.operator.arithmetic.reactive-md",
+          "match": "[+\\-*/%]"
+        }
+      ]
+    },
+    "expr-punctuation": {
+      "name": "punctuation.expression.reactive-md",
+      "match": "[(),\\[\\].]"
+    },
+    "expr-identifier": {
+      "name": "variable.other.expression.reactive-md",
+      "match": "\\b[a-zA-Z_$][a-zA-Z0-9_$]*\\b"
+    }
+  }
+}

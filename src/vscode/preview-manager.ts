@@ -1,0 +1,534 @@
+/**
+ * Manages ReactiveMD preview Webview panels with strict CSP, nonce-gated
+ * project host script loading, verified local raster asset URIs, validated
+ * Host <-> Webview messaging, and state snapshot requests for export.
+ */
+
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import type { LocalDocument } from 'reactive-md';
+import type { UnifiedDiagnostic } from '../core/diagnostics';
+import type { SourceRange } from '../core/position';
+import {
+  isWebviewToHostMessage,
+  validateWebviewMessageForIdentity,
+  type DocumentIdentity,
+  type HostToWebviewMessage,
+  type ResolvedCompilerBackend,
+  type StateSnapshotMessage,
+} from '../core/protocol';
+import { buildWebviewCsp, createCspNonce } from '../core/security';
+import { resolveWebviewAssetPaths } from '../export/asset-collector';
+import type { ProjectManager } from '../project/project-manager';
+import { readReactiveMdConfig, resolveWorkspaceRoot } from './config';
+
+interface PendingStateRequest {
+  readonly requestId: string;
+  readonly expectedDoc: DocumentIdentity;
+  readonly resolve: (msg: StateSnapshotMessage | undefined) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+}
+
+interface PreviewRenderPayload {
+  readonly doc: DocumentIdentity;
+  readonly compiled: unknown;
+  readonly source: string;
+  readonly stale?: boolean;
+  readonly diagnostics?: readonly UnifiedDiagnostic[];
+  readonly backend?: ResolvedCompilerBackend;
+  readonly timingMs?: number;
+}
+
+interface PreviewPanelEntry {
+  readonly uriString: string;
+  readonly documentUri: vscode.Uri;
+  readonly panel: vscode.WebviewPanel;
+  readonly disposables: vscode.Disposable[];
+  workspaceRoot?: string;
+  ready: boolean;
+  lastSnapshot?: PreviewRenderPayload;
+  activeDoc?: DocumentIdentity;
+  projectScriptPath?: string;
+  readonly pendingStateRequests: Map<string, PendingStateRequest>;
+}
+
+export interface PreviewManagerOptions {
+  readonly extensionPath: string;
+  readonly projectManager: ProjectManager;
+  readonly outputChannel: vscode.OutputChannel;
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function isCompiledLocalDocument(value: unknown): value is LocalDocument {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'syntax' in value &&
+    (value as { syntax?: unknown }).syntax === 'local' &&
+    'nodes' in value &&
+    Array.isArray((value as { nodes?: unknown }).nodes)
+  );
+}
+
+function normalizePathForCompare(p: string): string {
+  const normalized = path.resolve(p).replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[A-Za-z]:/.test(normalized)
+    ? `${normalized[0].toLowerCase()}${normalized.slice(1)}`
+    : normalized;
+}
+
+export function buildPreviewWebviewHtml(params: {
+  readonly cspSource: string;
+  readonly nonce: string;
+  readonly styleUri: string;
+  readonly scriptUri: string;
+  readonly projectScriptUri?: string;
+  readonly title: string;
+}): string {
+  const csp = buildWebviewCsp({
+    cspSource: params.cspSource,
+    nonce: params.nonce,
+  });
+  const projectScriptTag = params.projectScriptUri
+    ? `\n  <script nonce="${escapeHtmlAttr(params.nonce)}" src="${escapeHtmlAttr(params.projectScriptUri)}"></script>`
+    : '';
+
+  return [
+    '<!DOCTYPE html>',
+    '<html lang="en">',
+    '<head>',
+    '  <meta charset="UTF-8">',
+    `  <meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(csp)}">`,
+    '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+    `  <title>${escapeHtmlAttr(params.title)}</title>`,
+    `  <link rel="stylesheet" href="${escapeHtmlAttr(params.styleUri)}">`,
+    '</head>',
+    '<body>',
+    '  <div id="root"></div>',
+    `  <script nonce="${escapeHtmlAttr(params.nonce)}" src="${escapeHtmlAttr(params.scriptUri)}"></script>${projectScriptTag}`,
+    '</body>',
+    '</html>',
+  ].join('\n');
+}
+
+export class PreviewManager implements vscode.Disposable {
+  private readonly extensionPath: string;
+  private readonly projectManager: ProjectManager;
+  private readonly outputChannel: vscode.OutputChannel;
+  private readonly panels = new Map<string, PreviewPanelEntry>();
+  private stateRequestSeq = 0;
+
+  constructor(options: PreviewManagerOptions) {
+    this.extensionPath = options.extensionPath;
+    this.projectManager = options.projectManager;
+    this.outputChannel = options.outputChannel;
+  }
+
+  hasOpenPreview(uri: vscode.Uri | string): boolean {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    return this.panels.has(key);
+  }
+
+  getActiveDoc(uri: vscode.Uri | string): DocumentIdentity | undefined {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    return this.panels.get(key)?.activeDoc;
+  }
+
+  private resolveProjectScriptPath(documentUri: vscode.Uri, workspaceRoot?: string): string | undefined {
+    const cfg = readReactiveMdConfig(documentUri);
+    if (!cfg.isTrusted || !cfg.projectExtensions.enabled || !workspaceRoot) {
+      return undefined;
+    }
+    const state = this.projectManager.getState(workspaceRoot);
+    if (!state || state.status !== 'active' || !state.active?.webviewScriptPath) {
+      return undefined;
+    }
+    return state.active.webviewScriptPath;
+  }
+
+  private computeLocalResourceRoots(
+    documentUri: vscode.Uri,
+    workspaceRoot?: string,
+    projectScriptPath?: string,
+  ): vscode.Uri[] {
+    const roots: vscode.Uri[] = [];
+    const seen = new Set<string>();
+    const addRoot = (rootUri: vscode.Uri) => {
+      const key = rootUri.toString();
+      if (seen.has(key)) return;
+      seen.add(key);
+      roots.push(rootUri);
+    };
+
+    addRoot(vscode.Uri.file(path.join(this.extensionPath, 'dist', 'webview')));
+
+    if (documentUri.scheme === 'file') {
+      addRoot(vscode.Uri.file(path.dirname(documentUri.fsPath)));
+    }
+    if (workspaceRoot) {
+      addRoot(vscode.Uri.file(workspaceRoot));
+    }
+    if (projectScriptPath) {
+      addRoot(vscode.Uri.file(path.dirname(projectScriptPath)));
+    }
+
+    return roots;
+  }
+
+  private renderPanelHtml(entry: PreviewPanelEntry): void {
+    const projectScriptPath = this.resolveProjectScriptPath(entry.documentUri, entry.workspaceRoot);
+    entry.projectScriptPath = projectScriptPath;
+
+    const webview = entry.panel.webview;
+    const roots = this.computeLocalResourceRoots(
+      entry.documentUri,
+      entry.workspaceRoot,
+      projectScriptPath,
+    );
+    webview.options = {
+      enableScripts: true,
+      localResourceRoots: roots,
+    };
+
+    const distWebviewDir = path.join(this.extensionPath, 'dist', 'webview');
+    const styleUri = webview.asWebviewUri(vscode.Uri.file(path.join(distWebviewDir, 'preview.css'))).toString();
+    const scriptUri = webview.asWebviewUri(vscode.Uri.file(path.join(distWebviewDir, 'preview.js'))).toString();
+    const projectScriptUri = projectScriptPath
+      ? webview.asWebviewUri(vscode.Uri.file(projectScriptPath)).toString()
+      : undefined;
+
+    const nonce = createCspNonce();
+    const fileName = entry.documentUri.scheme === 'file'
+      ? path.basename(entry.documentUri.fsPath)
+      : 'ReactiveMD Preview';
+
+    entry.ready = false;
+    // Note: preview.js MUST load before projectScriptUri so globalThis.__RMD_WEBVIEW_MODULES__
+    // is already installed when the project host bundle runs.
+    webview.html = buildPreviewWebviewHtml({
+      cspSource: webview.cspSource,
+      nonce,
+      styleUri,
+      scriptUri,
+      projectScriptUri,
+      title: `Preview: ${fileName}`,
+    });
+  }
+
+  private buildAssetUriMap(
+    entry: PreviewPanelEntry,
+    compiled: unknown,
+  ): Readonly<Record<string, string>> {
+    if (!isCompiledLocalDocument(compiled)) return {};
+    const baseDir =
+      entry.documentUri.scheme === 'file'
+        ? path.dirname(entry.documentUri.fsPath)
+        : entry.workspaceRoot;
+    if (!baseDir) return {};
+
+    const allowedRoots = entry.workspaceRoot
+      ? [entry.workspaceRoot, baseDir]
+      : [baseDir];
+    const resolution = resolveWebviewAssetPaths(compiled, baseDir, allowedRoots);
+    const assetUris: Record<string, string> = {};
+    for (const [ref, realPath] of Object.entries(resolution.resolved)) {
+      assetUris[ref] = entry.panel.webview.asWebviewUri(vscode.Uri.file(realPath)).toString();
+    }
+    return assetUris;
+  }
+
+  private postSnapshot(entry: PreviewPanelEntry, payload: PreviewRenderPayload): void {
+    const cfg = readReactiveMdConfig(entry.documentUri);
+    const assetUris = payload.stale ? {} : this.buildAssetUriMap(entry, payload.compiled);
+
+    const message: HostToWebviewMessage & { readonly assetUris?: Readonly<Record<string, string>> } = {
+      type: 'renderSnapshot',
+      doc: payload.doc,
+      compiled: payload.compiled,
+      source: payload.source,
+      colorScheme: cfg.colorScheme,
+      locale: cfg.locale,
+      ...(payload.stale === undefined ? {} : { stale: payload.stale }),
+      ...(payload.diagnostics ? { diagnostics: payload.diagnostics } : {}),
+      ...(payload.backend ? { backend: payload.backend } : {}),
+      ...(payload.timingMs === undefined ? {} : { timingMs: payload.timingMs }),
+      assetUris,
+    };
+
+    void entry.panel.webview.postMessage(message);
+  }
+
+  openOrReveal(
+    document: vscode.TextDocument,
+    viewColumn: vscode.ViewColumn,
+    initialSnapshot?: PreviewRenderPayload,
+  ): vscode.WebviewPanel {
+    const uriString = document.uri.toString();
+    const existing = this.panels.get(uriString);
+    if (existing) {
+      if (initialSnapshot) {
+        existing.lastSnapshot = initialSnapshot;
+        existing.activeDoc = initialSnapshot.doc;
+      }
+      existing.panel.reveal(viewColumn, true);
+      if (existing.ready && existing.lastSnapshot) {
+        this.postSnapshot(existing, existing.lastSnapshot);
+      }
+      return existing.panel;
+    }
+
+    const workspaceRoot = resolveWorkspaceRoot(document.uri);
+    const projectScriptPath = this.resolveProjectScriptPath(document.uri, workspaceRoot);
+    const fileName = document.uri.scheme === 'file'
+      ? path.basename(document.uri.fsPath)
+      : 'Untitled ReactiveMD';
+
+    const panel = vscode.window.createWebviewPanel(
+      'reactiveMd.preview',
+      `Preview: ${fileName}`,
+      { viewColumn, preserveFocus: viewColumn === vscode.ViewColumn.Beside },
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: this.computeLocalResourceRoots(
+          document.uri,
+          workspaceRoot,
+          projectScriptPath,
+        ),
+      },
+    );
+
+    const entry: PreviewPanelEntry = {
+      uriString,
+      documentUri: document.uri,
+      panel,
+      disposables: [],
+      workspaceRoot,
+      ready: false,
+      ...(initialSnapshot
+        ? { lastSnapshot: initialSnapshot, activeDoc: initialSnapshot.doc }
+        : {}),
+      projectScriptPath,
+      pendingStateRequests: new Map(),
+    };
+
+    entry.disposables.push(
+      panel.webview.onDidReceiveMessage((raw: unknown) => {
+        this.handleWebviewMessage(entry, raw);
+      }),
+      panel.onDidChangeViewState((event) => {
+        if (event.webviewPanel.visible && entry.ready && entry.lastSnapshot) {
+          this.postSnapshot(entry, entry.lastSnapshot);
+        }
+      }),
+      panel.onDidDispose(() => {
+        this.disposeEntry(entry, false);
+      }),
+    );
+
+    this.panels.set(uriString, entry);
+    this.renderPanelHtml(entry);
+    return panel;
+  }
+
+  private handleWebviewMessage(entry: PreviewPanelEntry, raw: unknown): void {
+    if (!entry.activeDoc) {
+      // Before any snapshot has been assigned, accept only well-formed `ready`.
+      if (isWebviewToHostMessage(raw) && raw.type === 'ready') {
+        entry.ready = true;
+        if (entry.lastSnapshot) {
+          this.postSnapshot(entry, entry.lastSnapshot);
+        }
+      }
+      return;
+    }
+
+    const validation = validateWebviewMessageForIdentity(raw, entry.activeDoc);
+    if (!validation.ok) {
+      return;
+    }
+
+    const message = validation.message;
+    switch (message.type) {
+      case 'ready': {
+        entry.ready = true;
+        if (entry.lastSnapshot) {
+          this.postSnapshot(entry, entry.lastSnapshot);
+        }
+        break;
+      }
+      case 'sourceNavigate': {
+        void this.revealInEditor(entry.uriString, message.range);
+        break;
+      }
+      case 'stateSnapshot': {
+        const pending = entry.pendingStateRequests.get(message.requestId);
+        if (!pending) return;
+        if (
+          message.doc.revision !== pending.expectedDoc.revision ||
+          message.doc.configKey !== pending.expectedDoc.configKey ||
+          message.doc.openInstanceId !== pending.expectedDoc.openInstanceId ||
+          message.doc.uri !== pending.expectedDoc.uri
+        ) {
+          return;
+        }
+        clearTimeout(pending.timer);
+        entry.pendingStateRequests.delete(message.requestId);
+        pending.resolve(message);
+        break;
+      }
+      case 'error': {
+        this.outputChannel.appendLine(
+          `[preview error] ${entry.uriString}: [${message.error.code}] ${message.error.message}`,
+        );
+        break;
+      }
+    }
+  }
+
+  private async revealInEditor(uriString: string, range: SourceRange): Promise<void> {
+    const editor = vscode.window.visibleTextEditors.find(
+      (ed) => ed.document.uri.toString() === uriString,
+    );
+    if (!editor) return;
+
+    const textLen = editor.document.getText().length;
+    const startOffset = Math.max(0, Math.min(Math.trunc(range.start), textLen));
+    const endOffset = Math.max(startOffset, Math.min(Math.trunc(range.end), textLen));
+    const startPos = editor.document.positionAt(startOffset);
+    const endPos = editor.document.positionAt(endOffset);
+    const selection = new vscode.Selection(startPos, endPos);
+    editor.selection = selection;
+    editor.revealRange(new vscode.Range(startPos, endPos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+
+  updateSnapshot(uri: vscode.Uri | string, payload: PreviewRenderPayload): void {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    const entry = this.panels.get(key);
+    if (!entry) return;
+
+    entry.lastSnapshot = payload;
+    entry.activeDoc = payload.doc;
+
+    if (entry.ready) {
+      this.postSnapshot(entry, payload);
+    }
+  }
+
+  revealSourceRange(uri: vscode.Uri | string, range: SourceRange): void {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    const entry = this.panels.get(key);
+    if (!entry || !entry.ready || !entry.activeDoc) return;
+
+    const message: HostToWebviewMessage = {
+      type: 'revealSourceRange',
+      doc: entry.activeDoc,
+      range,
+    };
+    void entry.panel.webview.postMessage(message);
+  }
+
+  requestStateSnapshot(
+    uri: vscode.Uri | string,
+    expectedDoc: DocumentIdentity,
+    timeoutMs = 3000,
+  ): Promise<StateSnapshotMessage | undefined> {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    const entry = this.panels.get(key);
+    if (!entry || !entry.ready) {
+      return Promise.resolve(undefined);
+    }
+
+    this.stateRequestSeq += 1;
+    const requestId = `rmd-state-${this.stateRequestSeq}`;
+
+    return new Promise<StateSnapshotMessage | undefined>((resolve) => {
+      const timer = setTimeout(() => {
+        if (entry.pendingStateRequests.delete(requestId)) {
+          resolve(undefined);
+        }
+      }, timeoutMs);
+
+      entry.pendingStateRequests.set(requestId, {
+        requestId,
+        expectedDoc,
+        resolve,
+        timer,
+      });
+
+      const message: HostToWebviewMessage = {
+        type: 'requestStateSnapshot',
+        requestId,
+        doc: expectedDoc,
+      };
+      void entry.panel.webview.postMessage(message);
+    });
+  }
+
+  updateTheme(): void {
+    for (const entry of this.panels.values()) {
+      const cfg = readReactiveMdConfig(entry.documentUri);
+      const message: HostToWebviewMessage = {
+        type: 'themeChanged',
+        colorScheme: cfg.colorScheme,
+      };
+      void entry.panel.webview.postMessage(message);
+    }
+  }
+
+  refreshAll(): void {
+    for (const entry of this.panels.values()) {
+      this.renderPanelHtml(entry);
+    }
+  }
+
+  refreshProjectRoot(root: string): void {
+    const targetNorm = normalizePathForCompare(root);
+    for (const entry of this.panels.values()) {
+      if (!entry.workspaceRoot) continue;
+      if (normalizePathForCompare(entry.workspaceRoot) === targetNorm) {
+        this.renderPanelHtml(entry);
+      }
+    }
+  }
+
+  closePreview(uri: vscode.Uri | string): void {
+    const key = typeof uri === 'string' ? uri : uri.toString();
+    const entry = this.panels.get(key);
+    if (!entry) return;
+    this.disposeEntry(entry, true);
+  }
+
+  private disposeEntry(entry: PreviewPanelEntry, disposePanel: boolean): void {
+    if (this.panels.get(entry.uriString) === entry) {
+      this.panels.delete(entry.uriString);
+    }
+    for (const pending of entry.pendingStateRequests.values()) {
+      clearTimeout(pending.timer);
+      pending.resolve(undefined);
+    }
+    entry.pendingStateRequests.clear();
+
+    for (const disposable of entry.disposables) {
+      disposable.dispose();
+    }
+    entry.disposables.length = 0;
+
+    if (disposePanel) {
+      entry.panel.dispose();
+    }
+  }
+
+  dispose(): void {
+    for (const entry of [...this.panels.values()]) {
+      this.disposeEntry(entry, true);
+    }
+  }
+}

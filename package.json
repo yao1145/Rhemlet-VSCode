@@ -1,0 +1,296 @@
+{
+  "name": "reactive-md-vscode",
+  "displayName": "ReactiveMD",
+  "description": "Edit, preview, diagnose, and export interactive ReactiveMD (.reactive.md) documents offline in VS Code.",
+  "version": "0.1.0",
+  "publisher": "reactivemd",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yao1145/ReactiveMD-VSCode.git"
+  },
+  "engines": {
+    "vscode": "^1.96.0",
+    "node": ">=22.12.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Visualization",
+    "Formatters",
+    "Linters"
+  ],
+  "keywords": [
+    "reactivemd",
+    "markdown",
+    "interactive",
+    "preview",
+    "visualization",
+    "data"
+  ],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "restrictedConfigurations": [
+        "reactiveMd.projectExtensions.enabled",
+        "reactiveMd.projectExtensions.pluginDir",
+        "reactiveMd.projectExtensions.themeDir",
+        "reactiveMd.projectExtensions.extensionsEntry",
+        "reactiveMd.pdf.executablePath"
+      ],
+      "description": "Project extensions and custom browser binaries are disabled in Restricted Mode. Built-in editing, preview, and offline export remain available."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "reactive-md",
+        "aliases": [
+          "ReactiveMD",
+          "Reactive Markdown"
+        ],
+        "extensions": [
+          ".reactive.md"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "reactive-md",
+        "scopeName": "text.html.markdown.reactive-md",
+        "path": "./syntaxes/reactive-md.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.markdown": "markdown"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "reactiveMd.openPreviewToSide",
+        "title": "ReactiveMD: Open Preview to the Side",
+        "icon": {
+          "light": "media/preview-light.svg",
+          "dark": "media/preview-dark.svg"
+        }
+      },
+      {
+        "command": "reactiveMd.openPreview",
+        "title": "ReactiveMD: Open Preview"
+      },
+      {
+        "command": "reactiveMd.importDataset",
+        "title": "ReactiveMD: Import CSV / JSON Dataset"
+      },
+      {
+        "command": "reactiveMd.exportInteractiveHtml",
+        "title": "ReactiveMD: Export Interactive HTML"
+      },
+      {
+        "command": "reactiveMd.exportStaticHtml",
+        "title": "ReactiveMD: Export Static HTML"
+      },
+      {
+        "command": "reactiveMd.exportPdf",
+        "title": "ReactiveMD: Export PDF"
+      },
+      {
+        "command": "reactiveMd.enableProjectExtensions",
+        "title": "ReactiveMD: Enable Project Extensions"
+      },
+      {
+        "command": "reactiveMd.disableProjectExtensions",
+        "title": "ReactiveMD: Disable Project Extensions"
+      },
+      {
+        "command": "reactiveMd.reloadProjectExtensions",
+        "title": "ReactiveMD: Reload Project Extensions"
+      },
+      {
+        "command": "reactiveMd.showRuntimeInfo",
+        "title": "ReactiveMD: Show Compiler & Session Info"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "reactiveMd.openPreviewToSide",
+          "when": "editorLangId == reactive-md",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "reactiveMd.openPreviewToSide",
+          "when": "editorLangId == reactive-md"
+        },
+        {
+          "command": "reactiveMd.openPreview",
+          "when": "editorLangId == reactive-md"
+        },
+        {
+          "command": "reactiveMd.importDataset"
+        },
+        {
+          "command": "reactiveMd.exportInteractiveHtml",
+          "when": "editorLangId == reactive-md"
+        },
+        {
+          "command": "reactiveMd.exportStaticHtml",
+          "when": "editorLangId == reactive-md"
+        },
+        {
+          "command": "reactiveMd.exportPdf",
+          "when": "editorLangId == reactive-md"
+        },
+        {
+          "command": "reactiveMd.enableProjectExtensions",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "reactiveMd.disableProjectExtensions"
+        },
+        {
+          "command": "reactiveMd.reloadProjectExtensions",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "reactiveMd.showRuntimeInfo"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "ReactiveMD",
+      "properties": {
+        "reactiveMd.compiler.backend": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "wasm",
+            "js"
+          ],
+          "default": "auto",
+          "description": "Compiler backend preference. 'auto' uses Wasm V3 when available and falls back to JavaScript."
+        },
+        "reactiveMd.preview.colorScheme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "light",
+            "dark"
+          ],
+          "default": "auto",
+          "description": "Color scheme used in the ReactiveMD preview webview."
+        },
+        "reactiveMd.preview.locale": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "zh"
+          ],
+          "default": "auto",
+          "description": "UI locale for built-in ReactiveMD controls and messages in preview and diagnostics."
+        },
+        "reactiveMd.preview.syncScroll": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep editor cursor/scroll position synchronized with preview blocks."
+        },
+        "reactiveMd.export.defaultStateSource": {
+          "type": "string",
+          "enum": [
+            "initial",
+            "preview"
+          ],
+          "default": "initial",
+          "description": "State source used by default when exporting HTML or PDF."
+        },
+        "reactiveMd.export.assets": {
+          "type": "string",
+          "enum": [
+            "inline",
+            "omit"
+          ],
+          "default": "inline",
+          "description": "How referenced local raster assets are handled during HTML export."
+        },
+        "reactiveMd.pdf.format": {
+          "type": "string",
+          "enum": [
+            "A4",
+            "Letter"
+          ],
+          "default": "A4",
+          "description": "Paper format used for PDF export."
+        },
+        "reactiveMd.pdf.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional path to a Chromium/Chrome executable used for PDF export. Ignored in Restricted Mode."
+        },
+        "reactiveMd.projectExtensions.enabled": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Enable workspace-local ReactiveMD plugins and themes. Requires a trusted workspace."
+        },
+        "reactiveMd.projectExtensions.pluginDir": {
+          "type": "string",
+          "default": "plugin",
+          "scope": "resource",
+          "description": "Relative directory containing project-local ReactiveMD plugins. Ignored in Restricted Mode."
+        },
+        "reactiveMd.projectExtensions.themeDir": {
+          "type": "string",
+          "default": "theme",
+          "scope": "resource",
+          "description": "Relative directory containing project-local ReactiveMD themes. Ignored in Restricted Mode."
+        },
+        "reactiveMd.projectExtensions.extensionsEntry": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional relative path to a project extensions entry module. Ignored in Restricted Mode."
+        },
+        "reactiveMd.projectExtensions.defaultPreset": {
+          "type": "string",
+          "enum": [
+            "default",
+            "minimal",
+            "none"
+          ],
+          "default": "default",
+          "scope": "resource",
+          "description": "Built-in ReactiveMD preset used when compiling project documents."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json --noEmit",
+    "test": "vitest run",
+    "package:vsix": "npm run check:vendor && npm run build && vsce package --no-dependencies",
+    "check:vendor": "node scripts/check-vendor.mjs",
+    "check": "npm run check:vendor && npm run typecheck && npm run build && npm test"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/vscode": "^1.96.0",
+    "@vscode/vsce": "^3.3.0",
+    "esbuild": "^0.28.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "reactive-md": "file:vendor/reactive-md-0.12.1-665fce4639cb.tgz",
+    "typescript": "^5.8.0",
+    "vite": "8.3.5",
+    "vitest": "^5.0.5"
+  }
+}
