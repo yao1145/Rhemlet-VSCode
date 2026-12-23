@@ -28,7 +28,7 @@ import {
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
 const require = createRequire(import.meta.url);
@@ -1028,6 +1028,58 @@ async function runScenario(scenarios, id, name, fn) {
   }
 }
 
+async function verifyDiscountExport({ extensionDir, exportDir, mock, panel, doc, source }) {
+  const { chromium } = createRequire(path.join(extensionDir, 'package.json'))('playwright-core');
+  const executablePath = chromium.executablePath();
+  const browser = await chromium.launch(existsSync(executablePath) ? { executablePath } : { channel: 'chrome' });
+  const output = path.join(exportDir, 'discount-history.html');
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', (error) => console.error(error.message));
+  const subscription = panel.webview.onDidPostMessage((message) => {
+    void page.evaluate((data) => window.postMessage(data, '*'), message);
+  });
+  try {
+    // Serve the exact CSP-protected Webview and its packaged scripts without a network server.
+    const origin = panel.webview.cspSource;
+    const roots = panel.webview.options.localResourceRoots.map((uri) => path.resolve(uri.fsPath));
+    await page.route('**/*', (route) => {
+      const url = route.request().url();
+      if (url === origin + '/') {
+        return route.fulfill({ contentType: 'text/html', body: panel.webview.html });
+      }
+      if (!url.startsWith(origin + '/')) return route.abort();
+      const file = path.resolve(decodeURIComponent(new URL(url).pathname.slice(1)));
+      if (!roots.some((root) => file.startsWith(root + path.sep))) return route.abort();
+      return route.fulfill({ path: file });
+    });
+    await page.exposeFunction('postToHost', (message) => panel.webview.receiveMessage(message));
+    await page.addInitScript(() => {
+      window.acquireVsCodeApi = () => ({ postMessage: window.postToHost });
+    });
+    await page.goto(origin);
+    await page.getByRole('button', { name: '20%', exact: true }).click();
+    await page.locator('[data-discount-changes="1"]').waitFor();
+    doc.setText(source + '\nEdited quote\n', doc.version + 1);
+    mock.state.events.onDidChange.fire({ document: doc });
+    await page.getByText('Edited quote').waitFor();
+    mock.state.onQuickPick = (items) => items.find((item) => item.value === 'preview');
+    mock.state.onSaveDialog = () => mock.MockUri.file(output);
+    await mock.vscodeApi.commands.executeCommand('reactiveMd.exportInteractiveHtml');
+    assert(existsSync(output), 'Discount export failed: ' + mock.state.errorMessages.join(' | '));
+    assert(!readFileSync(output, 'utf8').includes(doc.uri.toString()), 'Export leaked the source URI');
+    const offline = await browser.newPage({ offline: true });
+    offline.setDefaultTimeout(6000);
+    await offline.goto(pathToFileURL(output).href);
+    await offline.locator('[data-discount-changes="1"] output').getByText('20%').waitFor();
+    await offline.locator('[data-discount-previous]').click();
+    await offline.locator('[data-discount-changes="2"] output').getByText('15%').waitFor();
+  } finally {
+    subscription.dispose();
+    await browser.close();
+  }
+}
+
 async function main() {
   const runStart = Date.now();
   const vsixPath = process.argv[2] ? path.resolve(process.argv[2]) : DEFAULT_VSIX_PATH;
@@ -1330,8 +1382,10 @@ async function main() {
             `Expected preview webview HTML to contain nonce-gated project-host-*.js script tag. HTML was:\n${panel.webview.html}`,
           );
 
+          await verifyDiscountExport({ extensionDir, exportDir, mock, panel, doc, source });
           panel.dispose();
           return {
+            restoredDiscountHistory: true,
             initialHostConfigKey,
             refreshedHostConfigKey: refreshedSnap.doc.hostConfigKey,
             remainingDiagnostics: (mock.state.diagnosticsMap.get(docUriKey) ?? []).length,

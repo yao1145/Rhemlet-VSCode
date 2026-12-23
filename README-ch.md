@@ -92,14 +92,18 @@
 
 ## 项目扩展
 
-受信任工作区可显式启用 `plugin/`、`theme/` 目录或自定义入口模块（`reactiveMd.projectExtensions.extensionsEntry`）中的本地插件与主题。为保持 VSIX 单包且跨平台，受信任工作区会从项目的 `node_modules` 解析 `vite`（`^8.0.0`），使用前请执行 `npm install -D vite`。
+项目扩展会构建预览与离线包，纯主题项目也需要这些依赖。在受信任的工作区执行以下命令，然后启用 `plugin/`、`theme/` 目录或自定义入口（`reactiveMd.projectExtensions.extensionsEntry`）。
+
+```sh
+npm install -D vite@^8 reactive-md@0.12.1 react@^19 react-dom@^19
+```
 
 ## 已知限制
 
 - 面向桌面版 VS Code（`^1.96.0`，Node `>=22.12.0`），支持本地文件和手动设为 `ReactiveMD` 语言的未保存缓冲区。
 - PDF 导出需要本地 Chrome、Edge 或 Chromium（或执行 `npx playwright install chromium`）；交互式与静态 HTML 导出无外部浏览器依赖。
 - CSV 与 JSON 导入生成的是文档内快照，原数据文件后续修改需要重新导入。
-- 项目扩展仅在受信任工作区且用户显式开启 `reactiveMd.projectExtensions.enabled` 后加载，并从工作区 `node_modules` 解析 `vite`（`^8.0.0`）。
+- 项目扩展需要工作区信任、显式启用和上方列出的项目依赖。
 
 ## 问题反馈
 

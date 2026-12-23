@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -204,41 +204,38 @@ function extractViteBuildFacade(mod: unknown): LocalViteApi | undefined {
   return undefined;
 }
 
-function locateViteFromWorkspace(projectRoot: string): string | undefined {
-  let current = path.resolve(projectRoot);
-  while (true) {
+const projectPackages = {
+  vite: 'vite@^8',
+  'reactive-md': 'reactive-md@0.12.1',
+  react: 'react@^19',
+  'react-dom': 'react-dom@^19',
+};
+
+export async function resolveTrustedProjectVite(projectRoot: string): Promise<LocalViteApi> {
+  const req = createRequire(path.resolve(projectRoot, 'package.json'));
+  const missing: string[] = [];
+  for (const [name, spec] of Object.entries(projectPackages)) {
     try {
-      const req = createRequire(path.join(current, 'package.json'));
-      return req.resolve('vite');
+      req.resolve(name === 'reactive-md' ? 'reactive-md/package.json' : name);
     } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return undefined;
-      current = parent;
+      missing.push(spec);
     }
   }
-}
-
-/**
- * Resolve Vite starting from `projectRoot/package.json` and walking up parent
- * directories to the filesystem root. Returns `undefined` if Vite cannot be
- * located or does not expose a `build` function.
- */
-export async function resolveTrustedProjectVite(
-  projectRoot: string,
-): Promise<LocalViteApi | undefined> {
-  const resolved = locateViteFromWorkspace(projectRoot);
-  if (!resolved) return undefined;
-  try {
-    const mod = await import(pathToFileURL(resolved).href);
-    return extractViteBuildFacade(mod);
-  } catch {
-    return undefined;
+  if (missing.length) {
+    throw new Error(
+      `Missing project dependencies in "${projectRoot}". Run npm install -D ${missing.join(' ')} and reload project extensions.`,
+    );
   }
+  const mod = await import(pathToFileURL(req.resolve('vite')).href);
+  const vite = extractViteBuildFacade(mod);
+  if (!vite) throw new Error('Workspace Vite must expose build(). Install vite@^8.');
+  return vite;
 }
 
 export class ProjectManager {
   private readonly cacheBaseDir: string;
   private readonly states = new Map<string, WorkspaceProjectState>();
+  private readonly cacheWrites = new Map<string, Promise<void>>();
   private readonly generations = new Map<string, number>();
   private readonly listeners = new Set<ProjectStateListener>();
 
@@ -293,6 +290,19 @@ export class ProjectManager {
 
   private rootCacheDir(normalizedRoot: string): string {
     return path.join(this.cacheBaseDir, hashKey(normalizedRoot));
+  }
+
+  // Builds may overlap. Only publication and removal of shared files are serialized.
+  private async withCache<T>(root: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.cacheWrites.get(root) ?? Promise.resolve();
+    const result = previous.then(operation);
+    const tail = result.then(() => undefined, () => undefined);
+    this.cacheWrites.set(root, tail);
+    try {
+      return await result;
+    } finally {
+      if (this.cacheWrites.get(root) === tail) this.cacheWrites.delete(root);
+    }
   }
 
   private async cleanupRootCache(normalizedRoot: string): Promise<void> {
@@ -354,76 +364,15 @@ export class ProjectManager {
     const gen = this.nextGeneration(normalizedRoot);
     const previous = this.states.get(normalizedRoot);
 
-    if (!canUseProjectExtensions(config.isTrusted)) {
-      await this.cleanupRootCache(normalizedRoot);
-      if (!this.isLatestGeneration(normalizedRoot, gen)) {
-        return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
-      }
-      const blocked: WorkspaceProjectState = Object.freeze({
-        root: path.resolve(config.root),
-        normalizedRoot,
-        status: 'blocked-untrusted',
-        isTrusted: false,
-        enabled: config.enabled,
-        hasError: false,
-        stalePreviousVersion: false,
-        lastError: 'Project extensions are disabled in Restricted Mode. Trust this workspace to enable them.',
-        lastDiagnostics: Object.freeze([]),
-        conflicts: Object.freeze([]),
-      });
-      this.emit(blocked);
-      return blocked;
-    }
-
-    if (config.enabled !== true) {
-      await this.cleanupRootCache(normalizedRoot);
-      if (!this.isLatestGeneration(normalizedRoot, gen)) {
-        return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
-      }
-      const disabled: WorkspaceProjectState = Object.freeze({
-        root: path.resolve(config.root),
-        normalizedRoot,
-        status: 'disabled',
-        isTrusted: true,
-        enabled: false,
-        hasError: false,
-        stalePreviousVersion: false,
-        lastDiagnostics: Object.freeze([]),
-        conflicts: Object.freeze([]),
-      });
-      this.emit(disabled);
-      return disabled;
+    if (!canUseProjectExtensions(config.isTrusted) || !config.enabled) {
+      return this.deactivateRoot(config.root, normalizedRoot, gen, config.isTrusted, config.enabled);
     }
 
     const cacheDir = this.rootCacheDir(normalizedRoot);
-    await mkdir(cacheDir, { recursive: true });
-    if (!this.isLatestGeneration(normalizedRoot, gen)) {
-      return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
-    }
-
     try {
-      let vite: LocalViteSource | undefined = config.vite;
-      if (!vite) {
-        vite = await resolveTrustedProjectVite(config.root);
-        if (!this.isLatestGeneration(normalizedRoot, gen)) {
-          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
-        }
-      }
-      if (!vite) {
-        try {
-          const runtimeVite = await import('vite');
-          vite = extractViteBuildFacade(runtimeVite);
-        } catch {
-          vite = undefined;
-        }
-        if (!this.isLatestGeneration(normalizedRoot, gen)) {
-          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
-        }
-      }
-      if (!vite) {
-        throw new Error(
-          `Vite could not be resolved for workspace "${path.resolve(config.root)}". Install Vite in your project workspace (npm install -D vite) and reload project extensions.`,
-        );
+      const vite = config.vite ?? await resolveTrustedProjectVite(config.root);
+      if (!this.isLatestGeneration(normalizedRoot, gen)) {
+        return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
       }
 
       const hasManualEntry =
@@ -436,7 +385,6 @@ export class ProjectManager {
         built = await buildLocalProjectHost({
           projectRoot: config.root,
           extensions: config.extensionsEntry!.trim(),
-          cacheDir,
           includeWebviewBundle: true,
           includeStandaloneBundle: true,
           vite,
@@ -462,7 +410,6 @@ export class ProjectManager {
           pluginDir,
           themeDir,
           ...(defaultPreset !== undefined ? { defaultPreset } : {}),
-          cacheDir,
           includeWebviewBundle: true,
           includeStandaloneBundle: true,
           vite,
@@ -472,57 +419,61 @@ export class ProjectManager {
         }
       }
 
-      let webviewScriptPath: string | undefined;
-      let webviewBundleHash: string | undefined;
-      if (built.webviewBundle !== undefined) {
-        webviewBundleHash = hashKey(built.webviewBundle);
-        const fileName = `project-host-${webviewBundleHash}.js`;
-        webviewScriptPath = path.join(cacheDir, fileName);
-        await writeFileAtomically(webviewScriptPath, built.webviewBundle);
+      return await this.withCache(normalizedRoot, async () => {
         if (!this.isLatestGeneration(normalizedRoot, gen)) {
-          const activePath = this.states.get(normalizedRoot)?.active?.webviewScriptPath;
-          if (activePath !== webviewScriptPath) {
-            await rm(webviewScriptPath, { force: true }).catch(() => undefined);
+          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+        }
+        let webviewScriptPath: string | undefined;
+        let webviewBundleHash: string | undefined;
+        if (built.webviewBundle !== undefined) {
+          webviewBundleHash = hashKey(built.webviewBundle);
+          webviewScriptPath = path.join(cacheDir, `project-host-${webviewBundleHash}.js`);
+          await writeFileAtomically(webviewScriptPath, built.webviewBundle);
+          if (!this.isLatestGeneration(normalizedRoot, gen)) {
+            if (previous?.active?.webviewScriptPath !== webviewScriptPath) {
+              await rm(webviewScriptPath, { force: true }).catch(() => undefined);
+            }
+            return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
           }
-          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
         }
-        await this.pruneOldWebviewScripts(cacheDir, fileName);
-        if (!this.isLatestGeneration(normalizedRoot, gen)) {
-          return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
+
+        const capabilities = buildCapabilityReport(built);
+
+        const active: ActiveProjectBuildState = Object.freeze({
+          mode: built.mode,
+          projectRoot: built.projectRoot,
+          configKey: built.host.config.key,
+          host: built.host,
+          ...(built.discovery ?? discovery ? { discovery: built.discovery ?? discovery } : {}),
+          watchFiles: built.watchFiles,
+          ...(webviewScriptPath ? { webviewScriptPath } : {}),
+          ...(webviewBundleHash ? { webviewBundleHash } : {}),
+          ...(built.standaloneBundle ? { standaloneBundle: built.standaloneBundle } : {}),
+          standaloneDiagnostics: capabilities.standaloneDiagnostics,
+          capabilities,
+          builtAt: Date.now(),
+        });
+
+        const next: WorkspaceProjectState = Object.freeze({
+          root: path.resolve(config.root),
+          normalizedRoot,
+          status: 'active',
+          isTrusted: true,
+          enabled: true,
+          active,
+          hasError: false,
+          stalePreviousVersion: false,
+          lastDiagnostics: capabilities.standaloneDiagnostics,
+          conflicts: Object.freeze([]),
+        });
+        this.emit(next);
+        if (webviewScriptPath) {
+          await this.pruneOldWebviewScripts(cacheDir, path.basename(webviewScriptPath));
         }
-      }
-
-      const capabilities = buildCapabilityReport(built);
-
-      const active: ActiveProjectBuildState = Object.freeze({
-        mode: built.mode,
-        projectRoot: built.projectRoot,
-        configKey: built.host.config.key,
-        host: built.host,
-        ...(built.discovery ?? discovery ? { discovery: built.discovery ?? discovery } : {}),
-        watchFiles: built.watchFiles,
-        ...(webviewScriptPath ? { webviewScriptPath } : {}),
-        ...(webviewBundleHash ? { webviewBundleHash } : {}),
-        ...(built.standaloneBundle ? { standaloneBundle: built.standaloneBundle } : {}),
-        standaloneDiagnostics: capabilities.standaloneDiagnostics,
-        capabilities,
-        builtAt: Date.now(),
+        return this.isLatestGeneration(normalizedRoot, gen)
+          ? next
+          : this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
       });
-
-      const next: WorkspaceProjectState = Object.freeze({
-        root: path.resolve(config.root),
-        normalizedRoot,
-        status: 'active',
-        isTrusted: true,
-        enabled: true,
-        active,
-        hasError: false,
-        stalePreviousVersion: false,
-        lastDiagnostics: capabilities.standaloneDiagnostics,
-        conflicts: Object.freeze([]),
-      });
-      this.emit(next);
-      return next;
     } catch (error) {
       if (!this.isLatestGeneration(normalizedRoot, gen)) {
         return this.currentOrDisabledSnapshot(normalizedRoot, config.root, config);
@@ -557,24 +508,33 @@ export class ProjectManager {
   async disable(root: string): Promise<WorkspaceProjectState> {
     const normalizedRoot = normalizeRootKey(root);
     const gen = this.nextGeneration(normalizedRoot);
-    const previous = this.states.get(normalizedRoot);
-    await this.cleanupRootCache(normalizedRoot);
-    if (!this.isLatestGeneration(normalizedRoot, gen)) {
-      return this.currentOrDisabledSnapshot(normalizedRoot, root);
-    }
+    return this.deactivateRoot(root, normalizedRoot, gen, this.states.get(normalizedRoot)?.isTrusted ?? true, false);
+  }
+
+  private async deactivateRoot(
+    root: string,
+    normalizedRoot: string,
+    gen: number,
+    isTrusted: boolean,
+    enabled: boolean,
+  ): Promise<WorkspaceProjectState> {
     const disabled: WorkspaceProjectState = Object.freeze({
       root: path.resolve(root),
       normalizedRoot,
-      status: 'disabled',
-      isTrusted: previous?.isTrusted ?? true,
-      enabled: false,
+      status: isTrusted ? 'disabled' : 'blocked-untrusted',
+      isTrusted,
+      enabled,
+      ...(!isTrusted ? { lastError: 'Project extensions are disabled in Restricted Mode.' } : {}),
       hasError: false,
       stalePreviousVersion: false,
       lastDiagnostics: Object.freeze([]),
       conflicts: Object.freeze([]),
     });
     this.emit(disabled);
-    return disabled;
+    await this.withCache(normalizedRoot, () => this.cleanupRootCache(normalizedRoot));
+    return this.isLatestGeneration(normalizedRoot, gen)
+      ? disabled
+      : this.currentOrDisabledSnapshot(normalizedRoot, root);
   }
 
   /**
@@ -586,7 +546,7 @@ export class ProjectManager {
       this.nextGeneration(normalizedRoot);
     }
     this.states.clear();
-    await Promise.all([...roots].map((normalizedRoot) => this.cleanupRootCache(normalizedRoot)));
+    await Promise.all([...roots].map((root) => this.withCache(root, () => this.cleanupRootCache(root))));
     this.listeners.clear();
   }
 }

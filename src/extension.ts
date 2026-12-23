@@ -157,9 +157,10 @@ async function reloadWorkspaceFolder(
   state.previewManager.refreshProjectRoot(folder.uri.fsPath);
 }
 
-async function syncAllWorkspaceFolders(state: ExtensionRuntimeState): Promise<void> {
+async function syncAllWorkspaceFolders(state: ExtensionRuntimeState, event?: vscode.ConfigurationChangeEvent): Promise<void> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   for (const folder of folders) {
+    if (event && !event.affectsConfiguration('reactiveMd.projectExtensions', folder.uri)) continue;
     const cfg = readReactiveMdConfig(folder.uri);
     if (cfg.isTrusted && cfg.projectExtensions.enabled) {
       await reloadWorkspaceFolder(state, folder);
@@ -216,10 +217,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     previewManager,
     diagnostics,
     outputChannel,
-    onProjectConfigChanged: (_root, _projectState) => {
-      for (const folder of vscode.workspace.workspaceFolders ?? []) {
-        setupWatchersForFolder(state, folder);
-      }
+    onProjectConfigChanged: (root) => {
+      const folder = vscode.workspace.workspaceFolders?.find((item) => item.uri.fsPath === root);
+      if (folder) setupWatchersForFolder(state, folder);
     },
   });
 
@@ -266,7 +266,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         previewManager.refreshAll();
       }
       if (event.affectsConfiguration('reactiveMd.projectExtensions')) {
-        void syncAllWorkspaceFolders(state);
+        void syncAllWorkspaceFolders(state, event);
       }
       if (
         event.affectsConfiguration('reactiveMd.compiler.backend') ||

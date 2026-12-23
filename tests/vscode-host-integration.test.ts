@@ -212,7 +212,7 @@ const mock = vi.hoisted(() => {
     onDidSave: new MockEventEmitter<unknown>(),
     onDidSelection: new MockEventEmitter<{ textEditor: unknown; selections: MockSelection[] }>(),
     onDidTheme: new MockEventEmitter<{ kind: number }>(),
-    onDidConfig: new MockEventEmitter<{ affectsConfiguration(section: string): boolean }>(),
+    onDidConfig: new MockEventEmitter<{ affectsConfiguration(section: string, scope?: MockUri): boolean }>(),
     onDidTrust: new MockEventEmitter<void>(),
     onDidFolders: new MockEventEmitter<{ added: unknown[]; removed: unknown[] }>(),
   };
@@ -666,6 +666,7 @@ vi.mock('vscode', () => ({
 
 import type { RenderSnapshotMessage, RequestStateSnapshotMessage } from '../src/core/protocol';
 import { activate, deactivate } from '../src/extension';
+import { linkProjectPackages } from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
 import { readReactiveMdConfig } from '../src/vscode/config';
 import { PreviewManager } from '../src/vscode/preview-manager';
@@ -1182,7 +1183,36 @@ describe('VS Code extension host integration', () => {
     }
   });
 
+  it('limits a folder configuration change to the affected project', async () => {
+    const first = MockUri.file(path.join(tmpDir, 'first'));
+    const second = MockUri.file(path.join(tmpDir, 'second'));
+    mockState.workspaceFolders = [
+      { name: 'first', uri: first, index: 0 },
+      { name: 'second', uri: second, index: 1 },
+    ];
+    const doc = createMockDocument(MockUri.file(path.join(second.fsPath, 'a.reactive.md')), '# Hello', 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    mockState.activeTextEditor = createMockEditor(doc);
+    await activate(makeExtensionContext(storageDir) as never);
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    const panel = mockState.createdPanels[0];
+    const page = panel.webview.html;
+    const refresh = vi.spyOn(PreviewManager.prototype, 'refreshProjectRoot');
+    try {
+      mockState.events.onDidConfig.fire({
+        affectsConfiguration: (section, scope) =>
+          section === 'reactiveMd' || (section === 'reactiveMd.projectExtensions' && (!scope || scope === first)),
+      });
+      await waitFor(() => refresh.mock.calls.some(([root]) => root === first.fsPath));
+      expect(refresh).not.toHaveBeenCalledWith(second.fsPath);
+      expect(panel.webview.html).toBe(page);
+    } finally {
+      refresh.mockRestore();
+    }
+  });
+
   it('P2-4: refreshes diagnostics and preview snapshot immediately after enabling project extensions without editing source', async () => {
+    linkProjectPackages(tmpDir);
     const discountFixtureDir = path.resolve(
       repoRoot,
       '..',
@@ -1264,6 +1294,9 @@ describe('VS Code extension host integration', () => {
       ),
     ).toBe(false);
     expect(afterSnapshot.doc.hostConfigKey).not.toBe(beforeSnapshot.doc.hostConfigKey);
+    const page = panel.webview.html;
+    await mockState.commands.get('reactiveMd.reloadProjectExtensions')?.();
+    expect(panel.webview.html).toBe(page);
   }, 120_000);
 
   it('P2-6: transitions preview renderState consistently across recovered -> normal -> stale-previous -> reopen recovered', async () => {

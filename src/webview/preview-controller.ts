@@ -285,8 +285,7 @@ export class PreviewController {
   private createFreshRuntime(doc: DocumentIdentity, compiled: LocalDocument): LocalRuntime {
     this.runtimeDisposed = false;
     return createLocalRuntime(compiled, {
-      documentId: doc.uri,
-      configKey: doc.configKey,
+      configKey: doc.hostConfigKey,
     });
   }
 
@@ -535,9 +534,11 @@ export class PreviewController {
     }
 
     try {
-      const componentState = runtime.services?.state?.snapshot();
-      if (componentState !== undefined) {
-        snapshot.componentState = componentState;
+      const registry = runtime.services?.state;
+      if (registry) {
+        // Incremental edits retain the registry created for the first source digest.
+        snapshot.documentId = registry.documentId;
+        snapshot.componentState = registry.snapshot();
       }
     } catch {
       // Component state is optional; omit gracefully when unavailable.

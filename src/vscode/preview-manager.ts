@@ -547,7 +547,9 @@ export class PreviewManager implements vscode.Disposable {
     const targetNorm = normalizePathForCompare(root);
     for (const entry of this.panels.values()) {
       if (!entry.workspaceRoot) continue;
-      if (normalizePathForCompare(entry.workspaceRoot) === targetNorm) {
+      if (normalizePathForCompare(entry.workspaceRoot) !== targetNorm) continue;
+      // A new config is delivered by renderSnapshot. Only a different script needs a new page.
+      if (entry.projectScriptPath !== this.resolveProjectScriptPath(entry.documentUri, entry.workspaceRoot)) {
         this.renderPanelHtml(entry);
       }
     }

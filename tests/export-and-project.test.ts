@@ -24,6 +24,7 @@ import {
   PdfUnavailableError,
   probePdfCapability,
 } from '../src/export/pdf-exporter';
+import { linkProjectPackages } from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
 import { ReactiveMdLanguageService } from '../src/service/language-service';
 import { createInProcessTransport } from '../src/service/worker-client';
@@ -440,6 +441,19 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
     '',
   ].join('\n');
 
+  it('reports only missing project dependencies before attempting a build', async () => {
+    const root = await makeTempDir('rmd-proj-incomplete-');
+    linkProjectPackages(root, ['vite']);
+    const manager = new ProjectManager({ cacheDir: await makeTempDir('rmd-proj-cache-') });
+    try {
+      const state = await manager.loadWorkspace({ root, isTrusted: true, enabled: true });
+      expect(state.status).toBe('error');
+      expect(state.lastError).toContain('npm install -D reactive-md@0.12.1 react@^19 react-dom@^19');
+    } finally {
+      await manager.dispose();
+    }
+  });
+
   it('refuses to load extensions in Restricted Mode', async () => {
     const root = await makeTempDir('rmd-proj-untrusted-');
     const cacheDir = await makeTempDir('rmd-proj-cache-');
@@ -464,6 +478,8 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
     const rootB = await makeTempDir('rmd-proj-b-');
     const cacheDir = await makeTempDir('rmd-proj-cache-');
     const exportDir = await makeTempDir('rmd-proj-export-');
+    linkProjectPackages(rootA);
+    linkProjectPackages(rootB);
     await populateDiscountAndSciFiWorkspace(rootA);
 
     const manager = new ProjectManager({ cacheDir });
@@ -589,6 +605,7 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
   it('supports manual registration mode (extensionsEntry)', async () => {
     const root = await makeTempDir('rmd-proj-manual-');
     const cacheDir = await makeTempDir('rmd-proj-manual-cache-');
+    linkProjectPackages(root);
     await cp(path.join(DISCOUNT_FIXTURE_DIR, 'src'), path.join(root, 'src'), { recursive: true });
     await writeFile(
       path.join(root, 'extensions.ts'),
@@ -624,9 +641,35 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
     }
   }, 120_000);
 
+  it('serializes cache cleanup with a new publication and keeps the new script', async () => {
+    const root = await makeTempDir('rmd-proj-reenable-');
+    const cacheDir = await makeTempDir('rmd-proj-cache-');
+    linkProjectPackages(root);
+    const manager = new ProjectManager({ cacheDir });
+    const config = { root, isTrusted: true, enabled: true };
+    try {
+      let disabling: ReturnType<ProjectManager['disable']> | undefined;
+      const unsubscribe = manager.onDidChange((state) => {
+        if (state.status === 'active') {
+          unsubscribe();
+          disabling = manager.disable(root);
+        }
+      });
+      const interrupted = await manager.loadWorkspace(config);
+      expect(interrupted.status).toBe('disabled');
+      expect(disabling).toBeDefined();
+      const [, restored] = await Promise.all([disabling, manager.loadWorkspace(config)]);
+      expect(restored.status).toBe('active');
+      expect(fs.existsSync(restored.active!.webviewScriptPath!)).toBe(true);
+    } finally {
+      await manager.dispose();
+    }
+  }, 120_000);
+
   it('discards stale overlapping builds and prevents disabled workspaces from resurrecting (P2-7)', async () => {
     const root = await makeTempDir('rmd-proj-race-');
     const cacheDir = await makeTempDir('rmd-proj-race-cache-');
+    linkProjectPackages(root);
     await cp(path.join(DISCOUNT_FIXTURE_DIR, 'src'), path.join(root, 'src'), { recursive: true });
     await writeFile(
       path.join(root, 'entry-a.ts'),
@@ -701,6 +744,7 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
       expect(afterRace?.active?.configKey).toBe(configKeyB);
       expect(afterRace?.active?.capabilities.components.some((c) => c.name === 'discount-selector')).toBe(false);
       expect(resultA.active?.configKey).toBe(configKeyB);
+      expect(fs.existsSync(stateB.active!.webviewScriptPath!)).toBe(true);
 
       // Scenario 2: Slow Build C starts -> disable(root) completes -> Slow Build C finishes later.
       const gateC = createGate();

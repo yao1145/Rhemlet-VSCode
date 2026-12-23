@@ -95,6 +95,7 @@ export class ExportAssetError extends Error {
 }
 
 export interface PreviewStateSnapshot {
+  readonly documentId?: string;
   readonly stateFile: LocalStateFile;
   readonly macroState?: LocalMacroStateFile;
   readonly componentState?: LocalComponentStateDocument;
@@ -236,6 +237,8 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
   const colorScheme = options.colorScheme ?? 'auto';
   const requestedStateSource: HtmlStateSource = options.stateSource ?? (options.stateSnapshot ? 'preview' : 'initial');
 
+  const documentId = options.documentId ??
+    (requestedStateSource === 'preview' ? options.stateSnapshot?.documentId : undefined);
   const finalCompileOptions: LocalCompileOptions = {
     ...options.compileOptions,
     config: activeHost.config,
@@ -350,12 +353,15 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
 
     if (snapshot.componentState !== undefined) {
       const resolvedComponentState = resolveLocalComponentStateExport(document, snapshot.componentState, {
-        documentId: options.documentId,
+        documentId,
         configKey: activeHost.config.key,
         legacyConfigKeys,
       });
       collectedDiagnostics.push(...resolvedComponentState.diagnostics);
-      if (!resolvedComponentState.ok) {
+      if (!resolvedComponentState.ok || resolvedComponentState.diagnostics.some(
+        (diagnostic) => diagnostic.code === 'local.runtime.state.config-mismatch' ||
+          diagnostic.code === 'local.runtime.state.document-mismatch',
+      )) {
         throw new Error(
           `Preview component state failed validation:\n${formatDiagnostics(resolvedComponentState.diagnostics)}`,
         );
@@ -365,7 +371,7 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
   } else {
     const initialRuntime = createLocalRuntime(document, {
       externalValues: options.externalValues,
-      documentId: options.documentId,
+      documentId,
       randomSeed: options.randomSeed,
       configKey: activeHost.config.key,
       legacyConfigKeys,
@@ -380,7 +386,7 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
   // 4. Create runtime with resolved state and render static HTML markup.
   const runtime = createLocalRuntime(document, {
     externalValues: options.externalValues,
-    documentId: options.documentId,
+    documentId,
     randomSeed: options.randomSeed,
     configKey: activeHost.config.key,
     legacyConfigKeys,
@@ -482,7 +488,7 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
     imageCount,
     images,
     externalValues: options.externalValues,
-    documentId: options.documentId,
+    documentId,
     randomSeed: options.randomSeed,
     notices: noticeParts.filter((part) => part.trim().length > 0).join('\n\n'),
     compileOptions: finalCompileOptions,

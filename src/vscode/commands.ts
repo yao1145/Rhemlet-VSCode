@@ -430,6 +430,9 @@ async function resolveExportState(
     cancelled: false,
     stateSource: 'preview',
     stateSnapshot: {
+      ...(typeof snap.state.documentId === 'string' && /^fnv1a32:[0-9a-f]{8}$/.test(snap.state.documentId)
+        ? { documentId: snap.state.documentId }
+        : {}),
       stateFile: snap.state.stateFile as PreviewStateSnapshot['stateFile'],
       ...(snap.state.macroState !== undefined
         ? { macroState: snap.state.macroState as PreviewStateSnapshot['macroState'] }

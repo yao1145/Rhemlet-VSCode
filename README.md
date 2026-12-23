@@ -92,14 +92,18 @@ The extension ships `playwright-core` and renders static document views through 
 
 ## Project Extensions
 
-Trusted workspaces can enable local plugins and themes from `plugin/` and `theme/` directories (or a custom entry module via `reactiveMd.projectExtensions.extensionsEntry`). To keep the VSIX single-package and cross-platform, trusted workspaces resolve `vite` (`^8.0.0`) from the project's `node_modules` (`npm install -D vite`).
+Project extensions build a preview and an offline bundle, including for theme-only projects. Install the following dependencies in the trusted workspace before enabling the extension directories or a custom entry module (`reactiveMd.projectExtensions.extensionsEntry`).
+
+```sh
+npm install -D vite@^8 reactive-md@0.12.1 react@^19 react-dom@^19
+```
 
 ## Known Limitations
 
 - Designed for VS Code desktop (`^1.96.0`, Node `>=22.12.0`). Local files and untitled buffers with the `ReactiveMD` language ID are supported.
 - PDF export requires a local Chrome, Edge, or Chromium binary (or `npx playwright install chromium`); Interactive and Static HTML exports have no external browser dependency.
 - Document-level imports convert CSV and JSON files into embedded snapshots; subsequent changes to the source data file require re-importing.
-- Project extensions load custom code only in trusted workspaces after the user explicitly enables `reactiveMd.projectExtensions.enabled`, and require `vite` (`^8.0.0`) in the workspace's `node_modules`.
+- Project extensions require workspace trust, explicit opt-in and the project dependencies listed above.
 
 ## Feedback
 
