@@ -1,21 +1,21 @@
 name: Publish VS Code extension
 
-# Manual release flow for reactive-md-vscode. Builds and verifies the VSIX at
-# `ref`, uploads it (plus SHA256) to workflow artifacts, optionally publishes to
-# the VS Code Marketplace with the VSCE_PAT secret, and creates or updates the
-# GitHub Release. Does not run `vsce` with a version bump argument, so vsce never
-# edits package.json or creates git commits/tags on its own.
+# OIDC Trusted Publishing flow for reactive-md-vscode (no PAT secret required).
+# Prerequisites:
+#   - GitHub Environment `production` with custom deployment tag rule `v*`.
+#   - Marketplace Trusted Publishing policy on publisher `reactivemd` for owner
+#     `yao1145`, repository `ReactiveMD-VSCode`, workflow `publish.yml`, and
+#     environment `production`.
+# Dispatch on the version tag ref (`gh workflow run publish.yml --ref v0.1.0`) so
+# the `production` tag policy, OIDC subject (`environment:production`), and
+# Marketplace policy all match. Uses `@vscode/vsce` >= 4.0.0 (`--oidc`); never
+# passes a version argument to `vsce`, so vsce never edits package.json or commits.
 
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: Tag or commit SHA to build and release, e.g. v0.1.0
-        required: true
-        default: 'main'
-        type: string
       publish_to_marketplace:
-        description: Publish to VS Code Marketplace using VSCE_PAT secret
+        description: Publish to VS Code Marketplace via OIDC Trusted Publishing (--oidc)
         required: true
         default: true
         type: boolean
@@ -25,13 +25,14 @@ on:
         default: true
         type: boolean
       pre_release:
-        description: Mark GitHub Release as pre-release and pass --pre-release to vsce when publishing
+        description: Mark GitHub Release as pre-release and pass --pre-release to vsce
         required: true
         default: false
         type: boolean
 
 permissions:
   contents: write
+  id-token: write
 
 concurrency:
   group: vscode-publish
@@ -41,17 +42,18 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    environment: production
     steps:
       - name: Check out selected ref
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '24'
+          cache: npm
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -59,8 +61,6 @@ jobs:
       - name: Read version and verify release consistency
         id: meta
         shell: bash
-        env:
-          INPUT_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
@@ -68,11 +68,9 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-          if [[ "$INPUT_REF" == v[0-9]* ]]; then
-            if [ "$INPUT_REF" != "$tag" ]; then
-              echo "::error::Input ref '$INPUT_REF' does not match package.json version tag '$tag'."
-              exit 1
-            fi
+          if [ "${GITHUB_REF}" != "refs/tags/${tag}" ]; then
+            echo "::error::publish.yml must run on tag ref 'refs/tags/${tag}' (got '${GITHUB_REF}') so the production environment tag rule and OIDC environment match. Push tag ${tag} and dispatch with --ref ${tag}."
+            exit 1
           fi
 
           if [ -n "$(git status --porcelain)" ]; then
@@ -92,14 +90,15 @@ jobs:
             if (!ver) {
               try { ver = require("./node_modules/reactive-md/package.json").version; } catch {}
             }
-            process.stdout.write(ver || "0.12.2");
+            process.stdout.write(ver);
           ')
           installed_engine=$(node -p "require('reactive-md/package.json').version")
-          if [ "$engine_version" != "$installed_engine" ]; then
+          if [ -z "$engine_version" ] || [ "$engine_version" != "$installed_engine" ]; then
             echo "::error::Pinned vendor engine ($engine_version) differs from installed reactive-md ($installed_engine)."
             exit 1
           fi
           echo "engine_version=$engine_version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Target: reactive-md-vscode@$version ($tag), engine reactive-md@$engine_version"
 
       - name: Run vendor check, typecheck, build, and tests
@@ -171,25 +170,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish to VS Code Marketplace
+      # Single vsce invocation: each GitHub OIDC token is exchanged once and the
+      # resulting Marketplace session credential is valid for 15 minutes. Keep
+      # VSCE_PAT out of the environment (--oidc conflicts with --pat).
+      - name: Publish to VS Code Marketplace via OIDC Trusted Publishing
         if: inputs.publish_to_marketplace
         shell: bash
         env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
           VERSION: ${{ steps.meta.outputs.version }}
           PRE_RELEASE: ${{ inputs.pre_release }}
         run: |
           set -euo pipefail
-          if [ -z "${VSCE_PAT:-}" ]; then
-            echo "::error::Set the VSCE_PAT repository secret for publisher reactivemd, or re-run with publish_to_marketplace=false."
-            exit 1
-          fi
-          # vsce reads VSCE_PAT natively; never print or pass the token on argv.
-          publish_args=(--packagePath "reactive-md-vscode-$VERSION.vsix" --skip-duplicate)
+          publish_args=(--packagePath "reactive-md-vscode-$VERSION.vsix" --oidc --skip-duplicate)
           if [ "$PRE_RELEASE" = "true" ]; then
             publish_args+=(--pre-release)
           fi
           npx vsce publish "${publish_args[@]}"
+
+      - name: Confirm published version on Marketplace
+        if: inputs.publish_to_marketplace
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRE_RELEASE: ${{ inputs.pre_release }}
+        run: |
+          set -euo pipefail
+          expected="reactivemd.reactive-md-vscode"
+          for attempt in $(seq 1 40); do
+            if json=$(npx vsce show "$expected" --json 2>/dev/null) && printf '%s' "$json" | node -e '
+              const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const version = process.argv[1];
+              const pre = process.argv[2] === "true";
+              const found = pre
+                ? (j.versions || []).some((v) => v.version === version)
+                : j.versions?.[0]?.version === version;
+              if (!found) process.exit(1);
+              console.log("Marketplace version confirmed:", j.versions[0].version);
+            ' "$VERSION" "$PRE_RELEASE"; then
+              exit 0
+            fi
+            echo "Waiting for Marketplace propagation ($attempt/40)"
+            sleep 15
+          done
+          echo "::error::Version $VERSION is not yet visible on Marketplace; check publisher management portal before retrying."
+          exit 1
 
       - name: Create or update GitHub Release
         if: inputs.create_github_release
@@ -263,8 +287,6 @@ jobs:
           fs.writeFileSync('release-notes.md', `${out.join('\n')}\n${section}\n`, 'utf8');
           EOF
 
-          # Use the checked-out commit for automatic tag creation rather than
-          # GITHUB_SHA, which refers to the dispatch branch when inputs.ref is a SHA.
           target_sha=$(git rev-parse HEAD)
           title="ReactiveMD for VS Code $VERSION"
           vsix="reactive-md-vscode-$VERSION.vsix"
