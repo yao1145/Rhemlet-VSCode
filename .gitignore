@@ -4,3 +4,4 @@ dist/
 .vscode-test/
 coverage/
 tmp/
+examples/.vscode/
