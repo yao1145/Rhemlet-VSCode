@@ -25,6 +25,10 @@ body {
   padding: 16px 24px 48px;
 }
 
+.rmd-vscode-content .md-document {
+  background-color: transparent;
+}
+
 /* Status banners (only rendered when recovered, stale-previous, or project host notice is active) */
 .rmd-vscode-banner-stack {
   position: sticky;
