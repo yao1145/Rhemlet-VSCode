@@ -26,27 +26,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Run vendor check, typecheck, build, and tests
-        run: npm run check
-
-      - name: Package VSIX
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm run check:vendor
-          npm run build
-          npx vsce package --githubBranch main
-
-      - name: Verify VSIX metadata and contents
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          node scripts/check-vsix.mjs "reactive-md-vscode-$VERSION.vsix"
-
-      - name: Install Playwright Chromium and system dependencies
-        run: npx --yes playwright@1.64.1 install --with-deps chromium
-
+      # Unit tests and E2E read engine examples and sci-fi theme from sibling directories.
       - name: Clone sibling fixture repositories
         shell: bash
         run: |
@@ -65,9 +45,31 @@ jobs:
           if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
             git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"
           fi
-          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector"
+          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector/src"
+          test -f "$PARENT_DIR/ReactiveMD/examples/local/structured-samples.reactive.md"
           test -d "$PARENT_DIR/RMD-Market/theme/sci-fi"
           mkdir -p "$PARENT_DIR/artifacts"
+
+      - name: Install Playwright Chromium and system dependencies
+        run: npx --yes playwright@1.64.1 install --with-deps chromium
+
+      - name: Run vendor check, typecheck, build, and tests
+        run: npm run check
+
+      - name: Package VSIX
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run check:vendor
+          npm run build
+          npx vsce package --githubBranch main
+
+      - name: Verify VSIX metadata and contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          node scripts/check-vsix.mjs "reactive-md-vscode-$VERSION.vsix"
 
       - name: Run unpacked VSIX E2E checks
         shell: bash

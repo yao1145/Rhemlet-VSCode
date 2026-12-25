@@ -101,6 +101,29 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Target: reactive-md-vscode@$version ($tag), engine reactive-md@$engine_version"
 
+      # Unit tests and E2E read engine examples and sci-fi theme from sibling directories.
+      - name: Clone sibling fixture repositories
+        shell: bash
+        env:
+          ENGINE_VERSION: ${{ steps.meta.outputs.engine_version }}
+        run: |
+          set -euo pipefail
+          PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
+          ENGINE_TAG="v$ENGINE_VERSION"
+          if [ ! -d "$PARENT_DIR/ReactiveMD" ]; then
+            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
+          fi
+          if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
+            git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"
+          fi
+          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector/src"
+          test -f "$PARENT_DIR/ReactiveMD/examples/local/structured-samples.reactive.md"
+          test -d "$PARENT_DIR/RMD-Market/theme/sci-fi"
+          mkdir -p "$PARENT_DIR/artifacts"
+
+      - name: Install Playwright Chromium and system dependencies
+        run: npx --yes playwright@1.64.1 install --with-deps chromium
+
       - name: Run vendor check, typecheck, build, and tests
         run: npm run check
 
@@ -121,27 +144,6 @@ jobs:
           fi
           npx vsce package "${package_args[@]}"
           node scripts/check-vsix.mjs "reactive-md-vscode-$VERSION.vsix"
-
-      - name: Install Playwright Chromium and system dependencies
-        run: npx --yes playwright@1.64.1 install --with-deps chromium
-
-      - name: Clone sibling fixture repositories
-        shell: bash
-        env:
-          ENGINE_VERSION: ${{ steps.meta.outputs.engine_version }}
-        run: |
-          set -euo pipefail
-          PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
-          ENGINE_TAG="v$ENGINE_VERSION"
-          if [ ! -d "$PARENT_DIR/ReactiveMD" ]; then
-            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
-          fi
-          if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
-            git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"
-          fi
-          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector"
-          test -d "$PARENT_DIR/RMD-Market/theme/sci-fi"
-          mkdir -p "$PARENT_DIR/artifacts"
 
       - name: Run unpacked VSIX E2E checks
         shell: bash
