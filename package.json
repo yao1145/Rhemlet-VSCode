@@ -70,7 +70,7 @@
     "customEditors": [
       {
         "viewType": "reactiveMd.editor",
-        "displayName": "ReactiveMD",
+        "displayName": "Interactive Preview",
         "priority": "option",
         "selector": [
           {

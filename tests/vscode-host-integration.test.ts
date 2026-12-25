@@ -1446,7 +1446,7 @@ describe('VS Code extension host integration', () => {
     const customEditors = pkg.contributes.customEditors ?? [];
     const manifestEntry = customEditors.find((e) => e.viewType === 'reactiveMd.editor');
     expect(manifestEntry).toBeDefined();
-    expect(manifestEntry?.displayName).toBe('ReactiveMD');
+    expect(manifestEntry?.displayName).toBe('Interactive Preview');
     expect(manifestEntry?.priority).toBe('option');
     expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.reactive.md' }]);
 
