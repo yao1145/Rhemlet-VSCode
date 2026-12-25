@@ -1,0 +1,70 @@
+name: VS Code extension checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run vendor check, typecheck, build, and tests
+        run: npm run check
+
+      - name: Package VSIX
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run check:vendor
+          npm run build
+          npx vsce package --githubBranch main
+
+      - name: Verify VSIX metadata and contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          node scripts/check-vsix.mjs "reactive-md-vscode-$VERSION.vsix"
+
+      - name: Install Playwright Chromium and system dependencies
+        run: npx --yes playwright@1.64.1 install --with-deps chromium
+
+      - name: Clone sibling fixture repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
+          if [ ! -d "$PARENT_DIR/ReactiveMD" ]; then
+            git clone --depth 1 https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
+          fi
+          if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
+            git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"
+          fi
+          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector"
+          test -d "$PARENT_DIR/RMD-Market/theme/sci-fi"
+          mkdir -p "$PARENT_DIR/artifacts"
+
+      - name: Run unpacked VSIX E2E checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          node scripts/verify-vsix-e2e.mjs "reactive-md-vscode-$VERSION.vsix"
