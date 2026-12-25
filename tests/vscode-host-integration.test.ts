@@ -215,6 +215,8 @@ const mock = vi.hoisted(() => {
     onDidConfig: new MockEventEmitter<{ affectsConfiguration(section: string, scope?: MockUri): boolean }>(),
     onDidTrust: new MockEventEmitter<void>(),
     onDidFolders: new MockEventEmitter<{ added: unknown[]; removed: unknown[] }>(),
+    onDidChangeTabs: new MockEventEmitter<unknown>(),
+    onDidChangeTabGroups: new MockEventEmitter<unknown>(),
   };
 
   return {
@@ -293,6 +295,17 @@ const mock = vi.hoisted(() => {
         reveal(): void;
         dispose(): void;
       }>,
+      activeTabInput: undefined as { viewType?: string; uri?: MockUri } | undefined,
+      customEditorProviders: new Map<
+        string,
+        {
+          provider: {
+            resolveCustomTextEditor(doc: unknown, panel: unknown, token: unknown): unknown;
+          };
+          options?: unknown;
+        }
+      >(),
+      contextValues: new Map<string, unknown>(),
       untitledSeq: 0,
       events,
     },
@@ -494,6 +507,31 @@ vi.mock('vscode', () => ({
     get visibleTextEditors() {
       return mock.state.visibleTextEditors;
     },
+    get tabGroups() {
+      return {
+        get activeTabGroup() {
+          return mock.state.activeTabInput
+            ? { activeTab: { input: mock.state.activeTabInput, isActive: true } }
+            : undefined;
+        },
+        onDidChangeTabs: mock.state.events.onDidChangeTabs.event,
+        onDidChangeTabGroups: mock.state.events.onDidChangeTabGroups.event,
+      };
+    },
+    registerCustomEditorProvider(
+      viewType: string,
+      provider: {
+        resolveCustomTextEditor(doc: unknown, panel: unknown, token: unknown): unknown;
+      },
+      options?: unknown,
+    ) {
+      mock.state.customEditorProviders.set(viewType, { provider, options });
+      return {
+        dispose() {
+          mock.state.customEditorProviders.delete(viewType);
+        },
+      };
+    },
     createOutputChannel(_name: string) {
       return {
         appendLine(line: string) {
@@ -570,6 +608,7 @@ vi.mock('vscode', () => ({
         title,
         webview,
         visible: true,
+        active: true,
         disposed: false,
         onDidChangeViewState: viewEmitter.event,
         onDidDispose: disposeEmitter.event,
@@ -658,6 +697,10 @@ vi.mock('vscode', () => ({
       return { dispose() {} };
     },
     async executeCommand(id: string, ...args: unknown[]) {
+      if (id === 'setContext') {
+        mock.state.contextValues.set(String(args[0]), args[1]);
+        return undefined;
+      }
       const handler = mock.state.commands.get(id);
       return handler ? handler(...args) : undefined;
     },
@@ -733,6 +776,9 @@ describe('VS Code extension host integration', () => {
     mockState.quickPickResult = undefined;
     mockState.onPostMessage = undefined;
     mockState.createdPanels = [];
+    mockState.activeTabInput = undefined;
+    mockState.customEditorProviders.clear();
+    mockState.contextValues.clear();
     mockState.untitledSeq = 0;
   });
 
@@ -1383,5 +1429,231 @@ describe('VS Code extension host integration', () => {
       .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
     expect(reopenMsg.renderState).toBe('recovered');
     expect(reopenMsg.stale).toBe(false);
+  });
+
+  it('registers ReactiveMD custom editor as an option for *.reactive.md, syncs live previews, navigates source, and cleans up', async () => {
+    const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+      contributes: {
+        customEditors: Array<{
+          viewType: string;
+          displayName: string;
+          priority: string;
+          selector: Array<{ filenamePattern: string }>;
+        }>;
+      };
+      menus?: unknown;
+    };
+    const customEditors = pkg.contributes.customEditors ?? [];
+    const manifestEntry = customEditors.find((e) => e.viewType === 'reactiveMd.editor');
+    expect(manifestEntry).toBeDefined();
+    expect(manifestEntry?.displayName).toBe('ReactiveMD');
+    expect(manifestEntry?.priority).toBe('option');
+    expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.reactive.md' }]);
+
+    const vscode = await import('vscode');
+    const docPath = path.join(tmpDir, 'custom-editor.reactive.md');
+    const source = [
+      '# Live Custom Editor',
+      '',
+      '<slider bind="units" label="Units" initial="10" min="0" max="100" step="1">',
+      '',
+      'Units doubled: {{ units * 2 }}',
+    ].join('\n');
+    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    mockState.activeTextEditor = undefined;
+    mockState.visibleTextEditors = [];
+    mockState.activeTabInput = { viewType: 'reactiveMd.editor', uri: doc.uri };
+
+    await activate(makeExtensionContext(storageDir) as never);
+
+    const registration = mockState.customEditorProviders.get('reactiveMd.editor');
+    expect(registration).toBeDefined();
+    expect(registration?.options).toMatchObject({
+      webviewOptions: { retainContextWhenHidden: true },
+    });
+
+    const panelStart = mockState.createdPanels.length;
+    vscode.window.createWebviewPanel(
+      'reactiveMd.editor',
+      'custom-editor.reactive.md',
+      vscode.ViewColumn.Active,
+      { enableScripts: true },
+    );
+    const customPanel = mockState.createdPanels[panelStart];
+    await registration!.provider.resolveCustomTextEditor(doc, customPanel, CANCEL_TOKEN);
+
+    expect(customPanel.webview.html).toContain('Content-Security-Policy');
+    expect(customPanel.webview.html).toContain("default-src 'none'");
+    expect(customPanel.webview.html).toContain('preview.js');
+    expect(customPanel.webview.options.enableScripts).toBe(true);
+
+    customPanel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      customPanel.webview.postedMessages.some(
+        (m) => (m as { type?: string }).type === 'renderSnapshot',
+      ),
+    );
+    await waitFor(
+      () => mockState.contextValues.get('reactiveMd.customEditorActive') === true,
+    );
+
+    const initialMsg = [...customPanel.webview.postedMessages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
+    expect(initialMsg.renderState).toBe('normal');
+
+    // Stale/wrong-document sourceNavigate is rejected even in custom editor.
+    customPanel.webview.receiveMessage({
+      type: 'sourceNavigate',
+      doc: { ...initialMsg.doc, revision: initialMsg.doc.revision + 99 },
+      range: { start: 0, end: 5 },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mockState.visibleTextEditors).toHaveLength(0);
+
+    // Valid sourceNavigate with no visible text editor opens source beside and reveals range.
+    const targetStart = source.indexOf('Live Custom');
+    customPanel.webview.receiveMessage({
+      type: 'sourceNavigate',
+      doc: initialMsg.doc,
+      range: { start: targetStart, end: targetStart + 4 },
+    });
+    await waitFor(() =>
+      mockState.visibleTextEditors.some((ed) => ed.revealedRanges.length === 1),
+    );
+    const revealedEditor = mockState.visibleTextEditors[0];
+    expect(revealedEditor.selection.start).toEqual(doc.positionAt(targetStart));
+    expect(revealedEditor.selection.end).toEqual(doc.positionAt(targetStart + 4));
+
+    // Opening standalone preview alongside custom editor keeps both views live.
+    const beforeStandalone = mockState.createdPanels.length;
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    expect(mockState.createdPanels.length).toBe(beforeStandalone + 1);
+    const sidePanel = mockState.createdPanels[mockState.createdPanels.length - 1];
+    sidePanel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+    await waitFor(() =>
+      sidePanel.webview.postedMessages.some(
+        (m) => (m as { type?: string }).type === 'renderSnapshot',
+      ),
+    );
+
+    // Calling openPreviewToSide again reuses existing standalone panel (no duplicate).
+    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    expect(mockState.createdPanels.length).toBe(beforeStandalone + 1);
+
+    const updatedSource = `${source}\n\nExtra line: {{ units + 1 }}\n`;
+    doc.setText(updatedSource, 2);
+    mockState.events.onDidChange.fire({ document: doc });
+    await waitFor(() =>
+      customPanel.webview.postedMessages.some(
+        (m) =>
+          (m as { type?: string }).type === 'renderSnapshot' &&
+          (m as RenderSnapshotMessage).doc.revision === 2,
+      ),
+    );
+    await waitFor(() =>
+      sidePanel.webview.postedMessages.some(
+        (m) =>
+          (m as { type?: string }).type === 'renderSnapshot' &&
+          (m as RenderSnapshotMessage).doc.revision === 2,
+      ),
+    );
+
+    // Disposing custom editor removes only its view; standalone preview keeps updating.
+    customPanel.dispose();
+    const customMessagesAtDispose = customPanel.webview.postedMessages.length;
+    doc.setText(`${updatedSource}\nMore text\n`, 3);
+    mockState.events.onDidChange.fire({ document: doc });
+    await waitFor(() =>
+      sidePanel.webview.postedMessages.some(
+        (m) =>
+          (m as { type?: string }).type === 'renderSnapshot' &&
+          (m as RenderSnapshotMessage).doc.revision === 3,
+      ),
+    );
+    expect(customPanel.webview.postedMessages).toHaveLength(customMessagesAtDispose);
+
+    mockState.activeTabInput = undefined;
+    mockState.events.onDidChangeTabs.fire({});
+    await waitFor(
+      () => mockState.contextValues.get('reactiveMd.customEditorActive') === false,
+    );
+
+    sidePanel.dispose();
+  });
+
+  it('exports current preview values from a focused custom editor without an active text editor', async () => {
+    const vscode = await import('vscode');
+    const docPath = path.join(tmpDir, 'custom-export.reactive.md');
+    const outPath = path.join(tmpDir, 'custom-export.html');
+    const source = [
+      '# Custom Editor Export',
+      '',
+      '<slider bind="rate" label="Rate" min="0" max="100" step="1" initial="10">',
+      '',
+      'Rate value: {{ rate }}',
+    ].join('\n');
+
+    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    mockState.textDocuments = [doc];
+    mockState.activeTextEditor = undefined;
+    mockState.visibleTextEditors = [];
+    mockState.activeTabInput = { viewType: 'reactiveMd.editor', uri: doc.uri };
+
+    const panelStart = mockState.createdPanels.length;
+    vscode.window.createWebviewPanel(
+      'reactiveMd.editor',
+      'custom-export.reactive.md',
+      vscode.ViewColumn.Active,
+      { enableScripts: true },
+    );
+    const customPanel = mockState.createdPanels[panelStart];
+
+    const controller = new PreviewController();
+    mockState.onPostMessage = (msg, webview) => {
+      if (webview !== customPanel.webview) return;
+      if (typeof msg !== 'object' || msg === null) return;
+      const typed = msg as { type?: string };
+      if (typed.type === 'renderSnapshot') {
+        const snapMsg = msg as RenderSnapshotMessage;
+        controller.applyRenderSnapshot(snapMsg);
+        if (snapMsg.doc.revision === 1) {
+          controller.getState().runtime?.setParameter('rate', 42);
+        }
+      } else if (typed.type === 'requestStateSnapshot') {
+        const reply = controller.captureStateSnapshot(msg as RequestStateSnapshotMessage);
+        if (reply) {
+          webview.receiveMessage(reply);
+        }
+      }
+    };
+
+    try {
+      await activate(makeExtensionContext(storageDir) as never);
+      const registration = mockState.customEditorProviders.get('reactiveMd.editor');
+      expect(registration).toBeDefined();
+      await registration!.provider.resolveCustomTextEditor(doc, customPanel, CANCEL_TOKEN);
+
+      customPanel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+      await waitFor(() => controller.getState().runtime !== null);
+      await waitFor(
+        () => mockState.contextValues.get('reactiveMd.customEditorActive') === true,
+      );
+
+      mockState.quickPickResult = (items: Array<{ value: string }>) =>
+        items.find((item) => item.value === 'preview');
+      mockState.saveDialogResult = MockUri.file(outPath);
+
+      expect(mockState.activeTextEditor).toBeUndefined();
+      await mockState.commands.get('reactiveMd.exportInteractiveHtml')?.();
+
+      expect(mockState.errorMessages).toEqual([]);
+      const html = readFileSync(outPath, 'utf8');
+      expect(html).toContain('Custom Editor Export');
+      expect(html).toContain('<span class="local-interpolation">42</span>');
+    } finally {
+      controller.dispose();
+    }
   });
 });

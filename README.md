@@ -19,6 +19,7 @@ Author, diagnose, preview, and export interactive `.reactive.md` documents direc
    ```
 
 3. Click the **Open Preview to the Side** icon in the editor title bar (or run `ReactiveMD: Open Preview to the Side`).
+   - Alternatively, use the editor type dropdown in the top-right corner of the editor (labeled `Text Editor` by default) and choose **`ReactiveMD`** to switch to the native custom editor view (or `ReactiveMD (Open to the Side)` to open it beside). Right-clicking the tab and choosing **Reopen Editor With... → ReactiveMD** works the same way. Switch back to `Text Editor` from the same dropdown to edit the source.
 4. Move the slider and edit the text. Preview updates live while preserving compatible input values.
 5. Introduce a typo such as `{{ unit }}`, inspect the diagnostic in the **Problems** panel, fix it to `{{ units }}`, and watch **Problems** clear.
 6. Run `ReactiveMD: Export Interactive HTML` to save a self-contained HTML file. Disconnect from the network and open the exported HTML in any browser to verify that controls and formulas run fully offline.
@@ -27,7 +28,7 @@ Author, diagnose, preview, and export interactive `.reactive.md` documents direc
 
 - **Dedicated `.reactive.md` language support**: TextMate grammar covers reactive tags, attributes, `{{ ... }}` interpolations, LaTeX math (`$...$`, `$$...$$`), and fenced code blocks. Standard `.md` files retain VS Code's built-in Markdown association.
 - **Incremental Wasm V3 analysis with JS fallback**: Each open document runs in its own incremental session inside a dedicated worker thread using the bundled Wasm V3 compiler, falling back to JavaScript when Wasm is unavailable or `reactiveMd.compiler.backend` is set to `"js"`.
-- **Real-time side-by-side preview**: Renders compiled documents with `reactive-md/react`, preserves compatible control state across source edits, synchronizes cursor and block navigation, and marks stale views when the current revision has blocking errors.
+- **Real-time side-by-side preview and custom editor**: Renders compiled documents with `reactive-md/react`, preserves compatible control state across source edits, synchronizes cursor and block navigation, and marks stale views when the current revision has blocking errors. In addition to the standalone preview tab, a `priority: "option"` `ReactiveMD` custom editor (`reactiveMd.editor`) can be selected from the editor type dropdown, with native `Ctrl+S` saving and preview/export commands supported while it is the active tab.
 - **CSV / JSON dataset import**: `ReactiveMD: Import CSV / JSON Dataset` converts local CSV or JSON files into typed `<dataset>` and `<data-table>` snapshots opened in a new untitled editor buffer.
 - **Diagnostics and authoring tools**: Merges authoring and strict compiler diagnostics with UTF-16 half-open range mapping (handling LF, CRLF, CR, CJK text, and emoji surrogate pairs), preserves macro `definition`/`use` related locations, and provides completions, signature help, rename, quick fixes, and formatting.
 - **Offline export**: Generates self-contained Interactive HTML, Static HTML, and on-demand PDF using either document initial values or the current preview state when its revision matches the active buffer.
@@ -37,12 +38,12 @@ Author, diagnose, preview, and export interactive `.reactive.md` documents direc
 
 | Command ID | Title | Availability |
 | --- | --- | --- |
-| `reactiveMd.openPreviewToSide` | ReactiveMD: Open Preview to the Side | Active `reactive-md` editor (also in editor title bar) |
-| `reactiveMd.openPreview` | ReactiveMD: Open Preview | Active `reactive-md` editor |
+| `reactiveMd.openPreviewToSide` | ReactiveMD: Open Preview to the Side | Active `reactive-md` editor or `ReactiveMD` custom editor tab (also in editor title bar) |
+| `reactiveMd.openPreview` | ReactiveMD: Open Preview | Active `reactive-md` editor or `ReactiveMD` custom editor |
 | `reactiveMd.importDataset` | ReactiveMD: Import CSV / JSON Dataset | Always |
-| `reactiveMd.exportInteractiveHtml` | ReactiveMD: Export Interactive HTML | Active `reactive-md` editor |
-| `reactiveMd.exportStaticHtml` | ReactiveMD: Export Static HTML | Active `reactive-md` editor |
-| `reactiveMd.exportPdf` | ReactiveMD: Export PDF | Active `reactive-md` editor |
+| `reactiveMd.exportInteractiveHtml` | ReactiveMD: Export Interactive HTML | Active `reactive-md` editor or `ReactiveMD` custom editor |
+| `reactiveMd.exportStaticHtml` | ReactiveMD: Export Static HTML | Active `reactive-md` editor or `ReactiveMD` custom editor |
+| `reactiveMd.exportPdf` | ReactiveMD: Export PDF | Active `reactive-md` editor or `ReactiveMD` custom editor |
 | `reactiveMd.enableProjectExtensions` | ReactiveMD: Enable Project Extensions | Trusted workspace |
 | `reactiveMd.disableProjectExtensions` | ReactiveMD: Disable Project Extensions | Always |
 | `reactiveMd.reloadProjectExtensions` | ReactiveMD: Reload Project Extensions | Trusted workspace |

@@ -11,7 +11,9 @@ import {
   publishAnalysisOutcome,
   publishWorkspaceConfigOutcomes,
   registerCommands,
+  type CommandDependencies,
 } from './vscode/commands';
+import { registerReactiveMdCustomEditor } from './vscode/custom-editor';
 import {
   buildWorkspaceProjectConfig,
   readReactiveMdConfig,
@@ -210,7 +212,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(outputChannel, diagnostics, previewManager);
 
   registerLanguageProviders(context, languageService);
-  registerCommands({
+  const commandDeps: CommandDependencies = {
     context,
     languageService,
     projectManager,
@@ -221,7 +223,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const folder = vscode.workspace.workspaceFolders?.find((item) => item.uri.fsPath === root);
       if (folder) setupWatchersForFolder(state, folder);
     },
-  });
+  };
+  registerCommands(commandDeps);
+  registerReactiveMdCustomEditor(commandDeps);
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((doc) => {

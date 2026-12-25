@@ -67,6 +67,18 @@
         }
       }
     ],
+    "customEditors": [
+      {
+        "viewType": "reactiveMd.editor",
+        "displayName": "ReactiveMD",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.reactive.md"
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "reactiveMd.openPreviewToSide",
@@ -117,33 +129,33 @@
       "editor/title": [
         {
           "command": "reactiveMd.openPreviewToSide",
-          "when": "editorLangId == reactive-md",
+          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive",
           "group": "navigation"
         }
       ],
       "commandPalette": [
         {
           "command": "reactiveMd.openPreviewToSide",
-          "when": "editorLangId == reactive-md"
+          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
         },
         {
           "command": "reactiveMd.openPreview",
-          "when": "editorLangId == reactive-md"
+          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
         },
         {
           "command": "reactiveMd.importDataset"
         },
         {
           "command": "reactiveMd.exportInteractiveHtml",
-          "when": "editorLangId == reactive-md"
+          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
         },
         {
           "command": "reactiveMd.exportStaticHtml",
-          "when": "editorLangId == reactive-md"
+          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
         },
         {
           "command": "reactiveMd.exportPdf",
-          "when": "editorLangId == reactive-md"
+          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
         },
         {
           "command": "reactiveMd.enableProjectExtensions",
@@ -267,6 +279,11 @@
           "scope": "resource",
           "description": "Built-in ReactiveMD preset used when compiling project documents."
         }
+      }
+    },
+    "configurationDefaults": {
+      "workbench.editorAssociations": {
+        "*.reactive.md": "default"
       }
     }
   },

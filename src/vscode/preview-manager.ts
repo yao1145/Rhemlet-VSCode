@@ -66,6 +66,7 @@ export function computePreviewRenderState(options: {
 }
 
 interface PreviewPanelEntry {
+  readonly kind: 'panel' | 'customEditor';
   readonly uriString: string;
   readonly documentUri: vscode.Uri;
   readonly panel: vscode.WebviewPanel;
@@ -149,7 +150,8 @@ export class PreviewManager implements vscode.Disposable {
   private readonly extensionPath: string;
   private readonly projectManager: ProjectManager;
   private readonly outputChannel: vscode.OutputChannel;
-  private readonly panels = new Map<string, PreviewPanelEntry>();
+  private readonly entriesByUri = new Map<string, Set<PreviewPanelEntry>>();
+  private readonly standaloneByUri = new Map<string, PreviewPanelEntry>();
   private stateRequestSeq = 0;
 
   constructor(options: PreviewManagerOptions) {
@@ -158,24 +160,47 @@ export class PreviewManager implements vscode.Disposable {
     this.outputChannel = options.outputChannel;
   }
 
+  private entriesForKey(key: string): PreviewPanelEntry[] {
+    const set = this.entriesByUri.get(key);
+    return set ? [...set] : [];
+  }
+
+  private allEntries(): PreviewPanelEntry[] {
+    const out: PreviewPanelEntry[] = [];
+    for (const set of this.entriesByUri.values()) {
+      out.push(...set);
+    }
+    return out;
+  }
+
+  private getPreferredEntry(key: string): PreviewPanelEntry | undefined {
+    const entries = this.entriesForKey(key);
+    return (
+      entries.find((e) => e.ready && e.panel.active) ??
+      entries.find((e) => e.ready && e.panel.visible) ??
+      entries.find((e) => e.ready) ??
+      entries[0]
+    );
+  }
+
   hasOpenPreview(uri: vscode.Uri | string): boolean {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    return this.panels.has(key);
+    return (this.entriesByUri.get(key)?.size ?? 0) > 0;
   }
 
   getActiveDoc(uri: vscode.Uri | string): DocumentIdentity | undefined {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    return this.panels.get(key)?.activeDoc;
+    return this.getPreferredEntry(key)?.activeDoc;
   }
 
   hasValidPreview(uri: vscode.Uri | string): boolean {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    return this.panels.get(key)?.hasValidPreview ?? false;
+    return this.entriesForKey(key).some((entry) => entry.hasValidPreview);
   }
 
   getRenderState(uri: vscode.Uri | string): PreviewRenderState | undefined {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    return this.panels.get(key)?.lastSnapshot?.renderState;
+    return this.getPreferredEntry(key)?.lastSnapshot?.renderState;
   }
 
   private applySnapshotToEntry(entry: PreviewPanelEntry, payload: PreviewSnapshotInput): void {
@@ -324,13 +349,45 @@ export class PreviewManager implements vscode.Disposable {
     void entry.panel.webview.postMessage(message);
   }
 
+  private registerEntry(entry: PreviewPanelEntry, initialSnapshot?: PreviewSnapshotInput): void {
+    if (initialSnapshot) {
+      this.applySnapshotToEntry(entry, initialSnapshot);
+    }
+
+    let set = this.entriesByUri.get(entry.uriString);
+    if (!set) {
+      set = new Set();
+      this.entriesByUri.set(entry.uriString, set);
+    }
+    set.add(entry);
+    if (entry.kind === 'panel') {
+      this.standaloneByUri.set(entry.uriString, entry);
+    }
+
+    entry.disposables.push(
+      entry.panel.webview.onDidReceiveMessage((raw: unknown) => {
+        this.handleWebviewMessage(entry, raw);
+      }),
+      entry.panel.onDidChangeViewState((event) => {
+        if (event.webviewPanel.visible && entry.ready && entry.lastSnapshot) {
+          this.postSnapshot(entry, entry.lastSnapshot);
+        }
+      }),
+      entry.panel.onDidDispose(() => {
+        this.disposeEntry(entry, false);
+      }),
+    );
+
+    this.renderPanelHtml(entry);
+  }
+
   openOrReveal(
     document: vscode.TextDocument,
     viewColumn: vscode.ViewColumn,
     initialSnapshot?: PreviewSnapshotInput,
   ): vscode.WebviewPanel {
     const uriString = document.uri.toString();
-    const existing = this.panels.get(uriString);
+    const existing = this.standaloneByUri.get(uriString);
     if (existing) {
       if (initialSnapshot) {
         this.applySnapshotToEntry(existing, initialSnapshot);
@@ -364,6 +421,7 @@ export class PreviewManager implements vscode.Disposable {
     );
 
     const entry: PreviewPanelEntry = {
+      kind: 'panel',
       uriString,
       documentUri: document.uri,
       panel,
@@ -375,27 +433,41 @@ export class PreviewManager implements vscode.Disposable {
       pendingStateRequests: new Map(),
     };
 
-    if (initialSnapshot) {
-      this.applySnapshotToEntry(entry, initialSnapshot);
+    this.registerEntry(entry, initialSnapshot);
+    return panel;
+  }
+
+  attachCustomEditor(
+    document: vscode.TextDocument,
+    webviewPanel: vscode.WebviewPanel,
+    initialSnapshot?: PreviewSnapshotInput,
+  ): void {
+    const uriString = document.uri.toString();
+    const existing = this.entriesForKey(uriString).find((entry) => entry.panel === webviewPanel);
+    if (existing) {
+      if (initialSnapshot) {
+        this.applySnapshotToEntry(existing, initialSnapshot);
+      }
+      if (existing.ready && existing.lastSnapshot) {
+        this.postSnapshot(existing, existing.lastSnapshot);
+      }
+      return;
     }
 
-    entry.disposables.push(
-      panel.webview.onDidReceiveMessage((raw: unknown) => {
-        this.handleWebviewMessage(entry, raw);
-      }),
-      panel.onDidChangeViewState((event) => {
-        if (event.webviewPanel.visible && entry.ready && entry.lastSnapshot) {
-          this.postSnapshot(entry, entry.lastSnapshot);
-        }
-      }),
-      panel.onDidDispose(() => {
-        this.disposeEntry(entry, false);
-      }),
-    );
-
-    this.panels.set(uriString, entry);
-    this.renderPanelHtml(entry);
-    return panel;
+    const workspaceRoot = resolveWorkspaceRoot(document.uri);
+    const entry: PreviewPanelEntry = {
+      kind: 'customEditor',
+      uriString,
+      documentUri: document.uri,
+      panel: webviewPanel,
+      disposables: [],
+      workspaceRoot,
+      ready: false,
+      hasValidPreview: false,
+      projectScriptPath: this.resolveProjectScriptPath(document.uri, workspaceRoot),
+      pendingStateRequests: new Map(),
+    };
+    this.registerEntry(entry, initialSnapshot);
   }
 
   private handleWebviewMessage(entry: PreviewPanelEntry, raw: unknown): void {
@@ -425,7 +497,7 @@ export class PreviewManager implements vscode.Disposable {
         break;
       }
       case 'sourceNavigate': {
-        void this.revealInEditor(entry.uriString, message.range);
+        void this.revealInEditor(entry, message.range);
         break;
       }
       case 'stateSnapshot': {
@@ -448,10 +520,28 @@ export class PreviewManager implements vscode.Disposable {
     }
   }
 
-  private async revealInEditor(uriString: string, range: SourceRange): Promise<void> {
-    const editor = vscode.window.visibleTextEditors.find(
-      (ed) => ed.document.uri.toString() === uriString,
+  private async revealInEditor(entry: PreviewPanelEntry, range: SourceRange): Promise<void> {
+    let editor = vscode.window.visibleTextEditors.find(
+      (ed) => ed.document.uri.toString() === entry.uriString,
     );
+    if (!editor && entry.kind === 'customEditor') {
+      try {
+        const doc =
+          vscode.workspace.textDocuments.find(
+            (candidate) => candidate.uri.toString() === entry.uriString,
+          ) ?? (await vscode.workspace.openTextDocument(entry.documentUri));
+        editor = await vscode.window.showTextDocument(doc, {
+          viewColumn: vscode.ViewColumn.Beside,
+          preserveFocus: false,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.outputChannel.appendLine(
+          `[source navigate error] ${entry.uriString}: ${message}`,
+        );
+        return;
+      }
+    }
     if (!editor) return;
 
     const textLen = editor.document.getText().length;
@@ -466,27 +556,25 @@ export class PreviewManager implements vscode.Disposable {
 
   updateSnapshot(uri: vscode.Uri | string, payload: PreviewSnapshotInput): void {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    const entry = this.panels.get(key);
-    if (!entry) return;
-
-    this.applySnapshotToEntry(entry, payload);
-
-    if (entry.ready && entry.lastSnapshot) {
-      this.postSnapshot(entry, entry.lastSnapshot);
+    for (const entry of this.entriesForKey(key)) {
+      this.applySnapshotToEntry(entry, payload);
+      if (entry.ready && entry.lastSnapshot) {
+        this.postSnapshot(entry, entry.lastSnapshot);
+      }
     }
   }
 
   revealSourceRange(uri: vscode.Uri | string, range: SourceRange): void {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    const entry = this.panels.get(key);
-    if (!entry || !entry.ready || !entry.activeDoc) return;
-
-    const message: HostToWebviewMessage = {
-      type: 'revealSourceRange',
-      doc: entry.activeDoc,
-      range,
-    };
-    void entry.panel.webview.postMessage(message);
+    for (const entry of this.entriesForKey(key)) {
+      if (!entry.ready || !entry.activeDoc) continue;
+      const message: HostToWebviewMessage = {
+        type: 'revealSourceRange',
+        doc: entry.activeDoc,
+        range,
+      };
+      void entry.panel.webview.postMessage(message);
+    }
   }
 
   requestStateSnapshot(
@@ -495,7 +583,7 @@ export class PreviewManager implements vscode.Disposable {
     timeoutMs = 3000,
   ): Promise<StateSnapshotMessage | undefined> {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    const entry = this.panels.get(key);
+    const entry = this.getPreferredEntry(key);
     if (!entry || !entry.ready) {
       return Promise.resolve(undefined);
     }
@@ -527,7 +615,7 @@ export class PreviewManager implements vscode.Disposable {
   }
 
   updateTheme(): void {
-    for (const entry of this.panels.values()) {
+    for (const entry of this.allEntries()) {
       const cfg = readReactiveMdConfig(entry.documentUri);
       const message: HostToWebviewMessage = {
         type: 'themeChanged',
@@ -538,14 +626,14 @@ export class PreviewManager implements vscode.Disposable {
   }
 
   refreshAll(): void {
-    for (const entry of this.panels.values()) {
+    for (const entry of this.allEntries()) {
       this.renderPanelHtml(entry);
     }
   }
 
   refreshProjectRoot(root: string): void {
     const targetNorm = normalizePathForCompare(root);
-    for (const entry of this.panels.values()) {
+    for (const entry of this.allEntries()) {
       if (!entry.workspaceRoot) continue;
       if (normalizePathForCompare(entry.workspaceRoot) !== targetNorm) continue;
       // A new config is delivered by renderSnapshot. Only a different script needs a new page.
@@ -557,14 +645,21 @@ export class PreviewManager implements vscode.Disposable {
 
   closePreview(uri: vscode.Uri | string): void {
     const key = typeof uri === 'string' ? uri : uri.toString();
-    const entry = this.panels.get(key);
-    if (!entry) return;
-    this.disposeEntry(entry, true);
+    for (const entry of this.entriesForKey(key)) {
+      this.disposeEntry(entry, true);
+    }
   }
 
   private disposeEntry(entry: PreviewPanelEntry, disposePanel: boolean): void {
-    if (this.panels.get(entry.uriString) === entry) {
-      this.panels.delete(entry.uriString);
+    const set = this.entriesByUri.get(entry.uriString);
+    if (set) {
+      set.delete(entry);
+      if (set.size === 0) {
+        this.entriesByUri.delete(entry.uriString);
+      }
+    }
+    if (this.standaloneByUri.get(entry.uriString) === entry) {
+      this.standaloneByUri.delete(entry.uriString);
     }
     for (const pending of entry.pendingStateRequests.values()) {
       clearTimeout(pending.timer);
@@ -583,7 +678,7 @@ export class PreviewManager implements vscode.Disposable {
   }
 
   dispose(): void {
-    for (const entry of [...this.panels.values()]) {
+    for (const entry of this.allEntries()) {
       this.disposeEntry(entry, true);
     }
   }

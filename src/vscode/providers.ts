@@ -11,6 +11,7 @@ import type { ReactiveMdLanguageService } from '../service/language-service';
 import { readReactiveMdConfig, resolveWorkspaceRoot, toWorkerRuntimeOptions } from './config';
 
 export const REACTIVE_MD_LANGUAGE_ID = 'reactive-md';
+export const REACTIVE_MD_CUSTOM_EDITOR_VIEW_TYPE = 'reactiveMd.editor';
 
 export const REACTIVE_MD_SELECTOR: vscode.DocumentSelector = [
   { language: REACTIVE_MD_LANGUAGE_ID },

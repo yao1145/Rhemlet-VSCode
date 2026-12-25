@@ -37,7 +37,11 @@ import {
   toWorkerRuntimeOptions,
   type ReactiveMdConfig,
 } from './config';
-import { computePreviewRenderState, type PreviewManager } from './preview-manager';
+import {
+  computePreviewRenderState,
+  type PreviewManager,
+  type PreviewSnapshotInput,
+} from './preview-manager';
 import { isReactiveMdDocument, syncDiagnostics } from './providers';
 
 export interface PublishAnalysisTarget {
@@ -129,7 +133,16 @@ export interface CommandDependencies {
 
 function getActiveReactiveMdDocument(): vscode.TextDocument | undefined {
   const doc = vscode.window.activeTextEditor?.document;
-  return isReactiveMdDocument(doc) ? doc : undefined;
+  if (isReactiveMdDocument(doc)) return doc;
+
+  const activeInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
+  const uri = (activeInput as { uri?: vscode.Uri } | undefined)?.uri;
+  if (!uri || typeof uri.toString !== 'function') return undefined;
+  const uriString = uri.toString();
+  return vscode.workspace.textDocuments.find(
+    (candidate) =>
+      isReactiveMdDocument(candidate) && candidate.uri.toString() === uriString,
+  );
 }
 
 function getBaseFileName(document: vscode.TextDocument): string {
@@ -202,7 +215,7 @@ async function resolveTargetWorkspaceFolder(): Promise<vscode.WorkspaceFolder | 
   return picked?.folder;
 }
 
-async function ensureDocumentAnalyzed(
+export async function ensureDocumentAnalyzed(
   deps: CommandDependencies,
   document: vscode.TextDocument,
 ): Promise<DocumentAnalysisOutcome> {
@@ -537,6 +550,35 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
   }
 }
 
+export function getPreviewSnapshotInput(
+  deps: Pick<CommandDependencies, 'languageService' | 'previewManager'>,
+  document: vscode.TextDocument,
+): PreviewSnapshotInput | undefined {
+  const uriString = document.uri.toString();
+  const snap = deps.languageService.getDocument(uriString);
+  if (!snap) return undefined;
+
+  const hasErrors = snap.diagnostics.some((d) => d.severity === 'error');
+  const renderState = computePreviewRenderState({
+    hasDocument: Boolean(snap.document),
+    hasErrors,
+    hasPreviousValidPreview: deps.previewManager.hasValidPreview(uriString),
+  });
+  return {
+    doc: snap.doc,
+    compiled: snap.document ?? null,
+    source: snap.source,
+    renderState,
+    stale: renderState === 'stale-previous',
+    diagnostics: snap.diagnostics,
+    backend:
+      snap.stats?.backend === 'wasm' || snap.stats?.backend === 'js'
+        ? snap.stats.backend
+        : undefined,
+    timingMs: snap.stats?.lastCompileMs,
+  };
+}
+
 async function runOpenPreview(
   deps: CommandDependencies,
   viewColumn: vscode.ViewColumn,
@@ -548,32 +590,7 @@ async function runOpenPreview(
   }
 
   await ensureDocumentAnalyzed(deps, document);
-  const uriString = document.uri.toString();
-  const snap = deps.languageService.getDocument(uriString);
-  const initialSnapshot = snap
-    ? (() => {
-        const hasErrors = snap.diagnostics.some((d) => d.severity === 'error');
-        const renderState = computePreviewRenderState({
-          hasDocument: Boolean(snap.document),
-          hasErrors,
-          hasPreviousValidPreview: deps.previewManager.hasValidPreview(uriString),
-        });
-        return {
-          doc: snap.doc,
-          compiled: snap.document ?? null,
-          source: snap.source,
-          renderState,
-          stale: renderState === 'stale-previous',
-          diagnostics: snap.diagnostics,
-          backend:
-            snap.stats?.backend === 'wasm' || snap.stats?.backend === 'js'
-              ? snap.stats.backend
-              : undefined,
-          timingMs: snap.stats?.lastCompileMs,
-        };
-      })()
-    : undefined;
-  deps.previewManager.openOrReveal(document, viewColumn, initialSnapshot);
+  deps.previewManager.openOrReveal(document, viewColumn, getPreviewSnapshotInput(deps, document));
 }
 
 async function runImportDataset(deps: CommandDependencies): Promise<void> {

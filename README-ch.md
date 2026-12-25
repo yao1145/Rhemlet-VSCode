@@ -19,6 +19,7 @@
    ```
 
 3. 点击编辑器标题栏的 **Open Preview to the Side** 图标（或运行 `ReactiveMD: Open Preview to the Side`）。
+   - 也可以点击编辑器右上角的编辑器类型下拉框（默认显示 `Text Editor`），直接选择 **`ReactiveMD`** 切换到原生自定义编辑器视图（或选 `ReactiveMD (Open to the Side)` 在旁边打开）；右键标签选择 **`Reopen Editor With...` → `ReactiveMD`** 效果相同。需要编辑源码时用同一下拉框切回 `Text Editor` 即可。
 4. 拖动滑块并修改正文，预览会实时刷新并保留兼容的输入值。
 5. 将 `{{ units }}` 改为 `{{ unit }}`，在 **问题（Problems）** 面板查看诊断定位，改回 `{{ units }}` 后诊断自动清空。
 6. 运行 `ReactiveMD: Export Interactive HTML` 导出单文件 HTML。断开网络后在任意浏览器打开导出文件，控件和公式均可正常离线交互。
@@ -27,7 +28,7 @@
 
 - **独立的 `.reactive.md` 语言支持**：TextMate 语法高亮覆盖组件标签、属性、`{{ ... }}` 插值、LaTeX 公式（`$...$`、`$$...$$`）与代码围栏。普通 `.md` 文件继续保持 VS Code 原有 Markdown 关联。
 - **Wasm V3 增量分析与 JS 回退**：每份打开的文档在独立分析线程中维护专属会话，优先使用内置 Wasm V3 编译器；Wasm 不可用或将 `reactiveMd.compiler.backend` 设为 `"js"` 时自动回退到 JavaScript。
-- **实时分栏预览**：基于 `reactive-md/react` 渲染文档，编辑源码时保留兼容的控件状态，支持编辑器与预览双向块定位；当当前修订存在阻断性错误时明确标注保留的旧画面。
+- **实时分栏预览与自定义编辑器**：基于 `reactive-md/react` 渲染文档，编辑源码时保留兼容的控件状态，支持编辑器与预览双向块定位；当当前修订存在阻断性错误时明确标注保留的旧画面。除独立预览标签外，还提供 `priority: "option"` 的 `ReactiveMD` 自定义编辑器（`reactiveMd.editor`），可在编辑器类型下拉框中随时切换，支持 `Ctrl+S` 保存以及聚焦时直接执行导出命令。
 - **CSV / JSON 数据导入**：运行 `ReactiveMD: Import CSV / JSON Dataset`，将本地 CSV 或 JSON 文件转换为带类型的 `<dataset>` 与 `<data-table>` 快照，并在新建的未保存缓冲区中打开。
 - **诊断与源码导航**：合并作者分析与严格编译诊断，按 UTF-16 半开区间映射 LF、CRLF、CR、中文和 emoji 代理对，保留宏 `definition` / `use` 关联位置，并提供补全、签名提示、重命名、快速修复与格式化。
 - **离线导出**：导出独立的交互式 HTML、静态 HTML 和按需 PDF，默认使用文档初值，也可在快照修订与当前缓冲区匹配时使用预览值。
@@ -37,12 +38,12 @@
 
 | 命令 ID | 显示名称 | 可用条件 |
 | --- | --- | --- |
-| `reactiveMd.openPreviewToSide` | ReactiveMD: Open Preview to the Side | 当前编辑器语言为 `reactive-md`（含标题栏图标） |
-| `reactiveMd.openPreview` | ReactiveMD: Open Preview | 当前编辑器语言为 `reactive-md` |
+| `reactiveMd.openPreviewToSide` | ReactiveMD: Open Preview to the Side | 当前编辑器语言为 `reactive-md`，或 `ReactiveMD` 自定义编辑器处于活动标签（含标题栏图标） |
+| `reactiveMd.openPreview` | ReactiveMD: Open Preview | 当前编辑器语言为 `reactive-md` 或活动 `ReactiveMD` 自定义编辑器 |
 | `reactiveMd.importDataset` | ReactiveMD: Import CSV / JSON Dataset | 始终可用 |
-| `reactiveMd.exportInteractiveHtml` | ReactiveMD: Export Interactive HTML | 当前编辑器语言为 `reactive-md` |
-| `reactiveMd.exportStaticHtml` | ReactiveMD: Export Static HTML | 当前编辑器语言为 `reactive-md` |
-| `reactiveMd.exportPdf` | ReactiveMD: Export PDF | 当前编辑器语言为 `reactive-md` |
+| `reactiveMd.exportInteractiveHtml` | ReactiveMD: Export Interactive HTML | 当前编辑器语言为 `reactive-md` 或活动 `ReactiveMD` 自定义编辑器 |
+| `reactiveMd.exportStaticHtml` | ReactiveMD: Export Static HTML | 当前编辑器语言为 `reactive-md` 或活动 `ReactiveMD` 自定义编辑器 |
+| `reactiveMd.exportPdf` | ReactiveMD: Export PDF | 当前编辑器语言为 `reactive-md` 或活动 `ReactiveMD` 自定义编辑器 |
 | `reactiveMd.enableProjectExtensions` | ReactiveMD: Enable Project Extensions | 受信任工作区 |
 | `reactiveMd.disableProjectExtensions` | ReactiveMD: Disable Project Extensions | 始终可用 |
 | `reactiveMd.reloadProjectExtensions` | ReactiveMD: Reload Project Extensions | 受信任工作区 |

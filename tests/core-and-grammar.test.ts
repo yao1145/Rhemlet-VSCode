@@ -639,6 +639,11 @@ describe('manifest, TextMate grammar, and example documents', () => {
       capabilities: { untrustedWorkspaces: { restrictedConfigurations: string[] } };
       contributes: {
         languages: Array<{ id: string; extensions: string[] }>;
+        customEditors: Array<{
+          viewType: string;
+          priority: string;
+          selector: Array<{ filenamePattern: string }>;
+        }>;
         configuration: { properties: Record<string, unknown> };
       };
     };
@@ -647,6 +652,11 @@ describe('manifest, TextMate grammar, and example documents', () => {
     expect(lang).toBeDefined();
     expect(lang?.extensions).toEqual(['.reactive.md']);
     expect(lang?.extensions).not.toContain('.md');
+
+    const customEditor = pkg.contributes.customEditors.find((e) => e.viewType === 'reactiveMd.editor');
+    expect(customEditor).toBeDefined();
+    expect(customEditor?.priority).toBe('option');
+    expect(customEditor?.selector).toEqual([{ filenamePattern: '*.reactive.md' }]);
 
     const restricted = pkg.capabilities.untrustedWorkspaces.restrictedConfigurations;
     expect(restricted).toHaveLength(5);
