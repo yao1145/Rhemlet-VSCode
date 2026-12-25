@@ -1345,7 +1345,7 @@ describe('VS Code extension host integration', () => {
     expect(panel.webview.html).toBe(page);
   }, 120_000);
 
-  it('P2-6: transitions preview renderState consistently across recovered -> normal -> stale-previous -> reopen recovered', async () => {
+  it('keeps previews current and reports only warnings for an unfinished panel across edits and reopen', async () => {
     const docPath = path.join(tmpDir, 'render-state.reactive.md');
     const broken = [
       '# Broken Panel',
@@ -1370,7 +1370,8 @@ describe('VS Code extension host integration', () => {
     await activate(makeExtensionContext(storageDir) as never);
     await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString())?.length ?? 0) > 0);
 
-    // 1. Opening a broken doc yields 'recovered' (NOT 'normal').
+    const diagnostics = mockState.diagnosticsMap.get(doc.uri.toString())!;
+    expect(diagnostics.every(d => d.severity === 1)).toBe(true);
     await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
     const panel1 = mockState.createdPanels[0];
     panel1.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
@@ -1380,10 +1381,10 @@ describe('VS Code extension host integration', () => {
     const initialMsg = [...panel1.webview.postedMessages]
       .reverse()
       .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
-    expect(initialMsg.renderState).toBe('recovered');
+    expect(initialMsg.renderState).toBe('normal');
     expect(initialMsg.stale).toBe(false);
 
-    // 2. Fixing it yields 'normal'.
+    // Closing the panel clears the warning.
     doc.setText(fixed, 2);
     mockState.events.onDidChange.fire({ document: doc });
     await waitFor(() =>
@@ -1398,8 +1399,9 @@ describe('VS Code extension host integration', () => {
       .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
     expect(fixedMsg.renderState).toBe('normal');
     expect(fixedMsg.stale).toBe(false);
+    expect(mockState.diagnosticsMap.get(doc.uri.toString())).toEqual([]);
 
-    // 3. Breaking it during a live edit after a valid preview yields 'stale-previous'.
+    // Deleting the closing tag should still show the latest text.
     doc.setText(broken, 3);
     mockState.events.onDidChange.fire({ document: doc });
     await waitFor(() =>
@@ -1409,13 +1411,14 @@ describe('VS Code extension host integration', () => {
           (m as RenderSnapshotMessage).doc.revision === 3,
       ),
     );
-    const staleMsg = [...panel1.webview.postedMessages]
+    const editedMsg = [...panel1.webview.postedMessages]
       .reverse()
       .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
-    expect(staleMsg.renderState).toBe('stale-previous');
-    expect(staleMsg.stale).toBe(true);
+    expect(editedMsg.renderState).toBe('normal');
+    expect(editedMsg.stale).toBe(false);
+    expect(editedMsg.compiled).toMatchObject({ source: broken });
 
-    // 4. Closing and reopening preview on the broken doc yields 'recovered' again (never silent 'normal').
+    // Reopening uses the same tolerant snapshot.
     panel1.dispose();
     await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
     expect(mockState.createdPanels).toHaveLength(2);
@@ -1427,7 +1430,7 @@ describe('VS Code extension host integration', () => {
     const reopenMsg = [...panel2.webview.postedMessages]
       .reverse()
       .find((m) => (m as { type?: string }).type === 'renderSnapshot') as RenderSnapshotMessage;
-    expect(reopenMsg.renderState).toBe('recovered');
+    expect(reopenMsg.renderState).toBe('normal');
     expect(reopenMsg.stale).toBe(false);
   });
 

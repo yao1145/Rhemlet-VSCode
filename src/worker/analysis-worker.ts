@@ -340,7 +340,6 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
   const buildCompileOptions = (
     doc: DocumentIdentity,
     options?: ExtendedWorkerRuntimeOptions,
-    strictOverride?: boolean,
   ): LocalCompileOptions => {
     const stored = configByKey.get(doc.configKey);
     const merged: LocalCompileOptions = {
@@ -352,9 +351,6 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
       config !== undefined
         ? { ...merged, config, hostComponents: undefined }
         : merged;
-    if (strictOverride !== undefined) {
-      return { ...withConfig, strict: strictOverride };
-    }
     return withConfig;
   };
 
@@ -423,8 +419,10 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
   ): WorkerResponse<WorkerAnalyzePayload> => {
     const start = performance.now();
     const entry = getOrCreateSession(req.doc, req.options);
-    const useStrict = req.strict !== false;
-    const compileOptions = buildCompileOptions(req.doc, req.options, useStrict);
+    const options = buildCompileOptions(req.doc, req.options);
+    // Both host function protocols require strict final compilation.
+    const requiresStrict = Boolean(options.documentExpressions || options.documentExpressionsV2);
+    const compileOptions = { ...options, strict: requiresStrict || req.strict === true };
 
     const primaryResult = entry.session.compile(req.source, compileOptions);
     entry.compileCount += 1;
@@ -434,13 +432,13 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
 
     if (primaryResult.ok) {
       document = primaryResult.document;
-    } else if (useStrict && !exhausted) {
+    } else if (compileOptions.strict && !requiresStrict && !exhausted) {
       // Keep the strict incremental session clean while still attempting a
       // best-effort tolerant document for outline/symbols/preview recovery.
       if (!entry.tolerantSession) {
         entry.tolerantSession = createBackendSession(req.options);
       }
-      const tolerantOptions = buildCompileOptions(req.doc, req.options, false);
+      const tolerantOptions = { ...options, strict: false };
       const tolerantResult = entry.tolerantSession.compile(req.source, tolerantOptions);
       if (tolerantResult.ok) {
         document = tolerantResult.document;

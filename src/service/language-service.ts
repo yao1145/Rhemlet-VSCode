@@ -316,7 +316,7 @@ export class ReactiveMdLanguageService {
       doc,
       source: state.source,
       options: runtimeOptions,
-      strict: true,
+      strict: false,
     });
 
     const current = this.documents.get(state.uri);

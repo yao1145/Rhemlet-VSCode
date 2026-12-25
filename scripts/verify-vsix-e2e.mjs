@@ -1475,7 +1475,7 @@ async function main() {
     await runScenario(
       scenarios,
       'E2E-4',
-      'Preview consistently reports recovered, normal, stale-previous, and recovered across edits and reopen',
+      'Unfinished panels stay visible across edits and reopen with warning diagnostics',
       async () => {
         resetMessages(mock);
         const brokenSource = '<panel title="Broken">\nHello';
@@ -1498,13 +1498,13 @@ async function main() {
 
           await waitFor(
             () => panel1.webview.postedMessages.some((m) => m && m.type === 'renderSnapshot'),
-            'initial recovered renderSnapshot',
+            'initial tolerant renderSnapshot',
           );
           const snap1 = panel1.webview.postedMessages.find((m) => m && m.type === 'renderSnapshot');
           observed.push(snap1.renderState);
           assert(
-            snap1.renderState === 'recovered',
-            `Expected initial broken preview renderState to be "recovered", got ${JSON.stringify(snap1.renderState)}`,
+            snap1.renderState === 'normal' && snap1.diagnostics?.some(d => d.code === 'local.recovery.unclosed' && d.severity === 'warning'),
+            `Expected a normal preview with an unclosed panel warning, got ${JSON.stringify(snap1.renderState)}`,
           );
 
           const beforeFix = panel1.webview.postedMessages.length;
@@ -1534,18 +1534,18 @@ async function main() {
               panel1.webview.postedMessages
                 .slice(beforeBreakAgain)
                 .some((m) => m && m.type === 'renderSnapshot' && m.doc?.revision === 3),
-            'stale-previous renderSnapshot after breaking </panel> again',
+            'current renderSnapshot after removing </panel>',
           );
           const snap3 = panel1.webview.postedMessages
             .slice(beforeBreakAgain)
             .find((m) => m && m.type === 'renderSnapshot' && m.doc?.revision === 3);
           observed.push(snap3.renderState);
           assert(
-            snap3.renderState === 'stale-previous',
-            `Expected broken-again preview renderState to be "stale-previous", got ${JSON.stringify(snap3.renderState)}`,
+            snap3.renderState === 'normal' && snap3.compiled?.source === brokenSource,
+            `Expected the latest unfinished panel in the preview, got ${JSON.stringify(snap3.renderState)}`,
           );
 
-          // Close preview panel and reopen: must come back as 'recovered'.
+          // Reopen the same unfinished panel.
           const countBeforeReopen = mock.state.createdPanels.length;
           panel1.dispose();
           await mock.vscodeApi.commands.executeCommand('reactiveMd.openPreviewToSide');
@@ -1557,13 +1557,13 @@ async function main() {
           panel2.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
           await waitFor(
             () => panel2.webview.postedMessages.some((m) => m && m.type === 'renderSnapshot'),
-            'recovered renderSnapshot after closing and reopening preview',
+            'normal renderSnapshot after closing and reopening preview',
           );
           const snap4 = panel2.webview.postedMessages.find((m) => m && m.type === 'renderSnapshot');
           observed.push(snap4.renderState);
           assert(
-            snap4.renderState === 'recovered',
-            `Expected reopened broken preview renderState to be "recovered", got ${JSON.stringify(snap4.renderState)}`,
+            snap4.renderState === 'normal',
+            `Expected reopened preview renderState to be "normal", got ${JSON.stringify(snap4.renderState)}`,
           );
 
           panel2.dispose();

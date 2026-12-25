@@ -110,7 +110,7 @@ export interface MergeDiagnosticsInput {
 }
 
 /**
- * Merge authoring, strict compile, and host diagnostics; deduplicate by
+ * Merge authoring, compiler, and host diagnostics; deduplicate by
  * `(source, code, range, message)`; convert `relatedRanges` into structured
  * related info; and sort deterministically by source location and severity.
  */
