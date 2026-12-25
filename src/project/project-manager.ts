@@ -206,7 +206,7 @@ function extractViteBuildFacade(mod: unknown): LocalViteApi | undefined {
 
 const projectPackages = {
   vite: 'vite@^8',
-  'reactive-md': 'reactive-md@0.12.1',
+  'reactive-md': 'reactive-md@0.12.2',
   react: 'react@^19',
   'react-dom': 'react-dom@^19',
 };

@@ -52,8 +52,15 @@ jobs:
         run: |
           set -euo pipefail
           PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
+          ENGINE_VERSION=$(node -e '
+            const spec = require("./package.json").devDependencies?.["reactive-md"] || "";
+            const m = spec.match(/vendor\/reactive-md-(.+)-[0-9a-f]{12}\.tgz$/);
+            process.stdout.write(m ? m[1] : require("reactive-md/package.json").version);
+          ')
+          ENGINE_TAG="v$ENGINE_VERSION"
           if [ ! -d "$PARENT_DIR/ReactiveMD" ]; then
-            git clone --depth 1 https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
+            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD" \
+              || git clone --depth 1 https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
           fi
           if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
             git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"

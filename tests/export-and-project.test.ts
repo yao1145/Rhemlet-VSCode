@@ -459,7 +459,7 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
     try {
       const state = await manager.loadWorkspace({ root, isTrusted: true, enabled: true });
       expect(state.status).toBe('error');
-      expect(state.lastError).toContain('npm install -D reactive-md@0.12.1 react@^19 react-dom@^19');
+      expect(state.lastError).toContain('npm install -D reactive-md@0.12.2 react@^19 react-dom@^19');
     } finally {
       await manager.dispose();
     }
