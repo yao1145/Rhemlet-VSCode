@@ -32,7 +32,7 @@ export function buildWebviewCsp({ cspSource, nonce }: WebviewCspOptions): string
   }
   return [
     "default-src 'none'",
-    `img-src ${cspSource} data: https: http:`,
+    `img-src ${cspSource} data: blob: https: http:`,
     `font-src ${cspSource} data:`,
     `style-src ${cspSource} 'unsafe-inline'`,
     `script-src 'nonce-${nonce}'`,

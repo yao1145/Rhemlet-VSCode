@@ -326,11 +326,14 @@ export class PreviewManager implements vscode.Disposable {
     const effectiveRenderState: PreviewRenderState = payload.renderState;
     const isStale = effectiveRenderState === 'stale-previous';
     const assetUris = isStale ? {} : this.buildAssetUriMap(entry, payload.compiled);
+    const reuseSource = payload.source.length > 100_000 && isCompiledLocalDocument(payload.compiled)
+      && payload.compiled.source === payload.source;
 
     const message: HostToWebviewMessage & { readonly assetUris?: Readonly<Record<string, string>> } = {
       type: 'renderSnapshot',
       doc: payload.doc,
-      compiled: payload.compiled,
+      compiled: reuseSource ? { ...(payload.compiled as LocalDocument), source: '' } : payload.compiled,
+      ...(reuseSource ? { compiledSourceOmitted: true } : {}),
       source: payload.source,
       colorScheme: cfg.colorScheme,
       locale: cfg.locale,

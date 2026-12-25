@@ -322,6 +322,7 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
             recoverRenderErrors={true}
             urlPolicy={assetResolvers.urlPolicy}
             imageResolver={assetResolvers.imageResolver}
+            inlineImageBlobs
             onSourceNavigate={handleSourceNavigate}
             {...(activeReactConfig ? { reactConfig: activeReactConfig } : {})}
           />

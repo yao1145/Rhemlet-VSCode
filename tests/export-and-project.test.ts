@@ -56,6 +56,17 @@ const TINY_PNG_BYTES = Buffer.from(
 
 const tempDirs: string[] = [];
 
+it('exports a large Markdown PNG without resolving its data URL as a local file', async () => {
+  const bytes = Buffer.concat([TINY_PNG_BYTES, Buffer.alloc(800_000)]);
+  const url = 'data:image/png;base64,' + bytes.toString('base64');
+  const result = await exportDocumentToHtml({
+    source: '![E28336 Accepted](' + url + ')', mode: 'static', title: 'Inline',
+    baseDir: WORKSPACE_ROOT, strictAssets: true,
+  });
+  expect(result.imageCount).toBe(1);
+  expect(result.html.includes('src="' + url + '"')).toBe(true);
+});
+
 async function makeTempDir(prefix: string): Promise<string> {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
   tempDirs.push(dir);

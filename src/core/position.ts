@@ -52,21 +52,11 @@ export function buildLineIndex(text: string): LineIndex {
   const lineStarts: number[] = [0];
   const lineBreakLengths: number[] = [];
 
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text.charCodeAt(i);
-    if (ch === 13 /* \r */) {
-      if (i + 1 < text.length && text.charCodeAt(i + 1) === 10 /* \n */) {
-        lineBreakLengths.push(2);
-        lineStarts.push(i + 2);
-        i += 1;
-      } else {
-        lineBreakLengths.push(1);
-        lineStarts.push(i + 1);
-      }
-    } else if (ch === 10 /* \n */) {
-      lineBreakLengths.push(1);
-      lineStarts.push(i + 1);
-    }
+  const breaks = /\r\n?|\n/g;
+  let match;
+  while ((match = breaks.exec(text))) {
+    lineBreakLengths.push(match[0].length);
+    lineStarts.push(breaks.lastIndex);
   }
   lineBreakLengths.push(0);
 

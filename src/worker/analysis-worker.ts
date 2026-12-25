@@ -89,6 +89,7 @@ export interface WorkerAnalyzeStats extends WorkerSessionStats {
 }
 
 export interface WorkerAnalyzePayload {
+  readonly sourceOmitted?: boolean;
   readonly document?: LocalDocument;
   readonly analysis: AuthorAnalysis;
   readonly diagnostics: readonly UnifiedDiagnostic[];
@@ -429,12 +430,11 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
     entry.compileCount += 1;
 
     let document: LocalDocument | undefined;
-    let authoringDocument: LocalDocument | undefined;
+    const exhausted = !primaryResult.ok && primaryResult.diagnostics.some(d => d.code.startsWith('local.budget'));
 
     if (primaryResult.ok) {
       document = primaryResult.document;
-      authoringDocument = primaryResult.document;
-    } else if (useStrict) {
+    } else if (useStrict && !exhausted) {
       // Keep the strict incremental session clean while still attempting a
       // best-effort tolerant document for outline/symbols/preview recovery.
       if (!entry.tolerantSession) {
@@ -447,10 +447,9 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
       }
     }
 
-    const analysis = analyzeLocalSource(req.source, compileOptions, {
-      document: authoringDocument,
-      diagnostics: false,
-    });
+    const analysis: AuthorAnalysis = exhausted
+      ? { tokens: [], bindings: [], diagnostics: [] }
+      : analyzeLocalSource(req.source, compileOptions, { document, diagnostics: false });
 
     const diagnostics = mergeDiagnostics({
       authoring: analysis.diagnostics,
@@ -466,6 +465,7 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
     entry.lastCompileOptions = compileOptions;
 
     const stats = buildStats(entry, sessions.size);
+    const reuseSource = req.reuseSource && document?.source === req.source;
 
     return {
       kind: 'response',
@@ -475,7 +475,8 @@ export function createWorkerMessageHandler(): WorkerMessageHandler {
       doc: req.doc,
       timingMs,
       payload: {
-        ...(document === undefined ? {} : { document }),
+        ...(document === undefined ? {} : { document: reuseSource ? { ...document, source: '' } : document }),
+        ...(reuseSource ? { sourceOmitted: true } : {}),
         analysis,
         diagnostics,
         rawDiagnostics,

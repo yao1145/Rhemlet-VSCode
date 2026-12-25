@@ -261,7 +261,14 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
 
   // 2. Collect and verify inline raster assets.
   let images: Readonly<Record<string, string>> = {};
+  // Source-backed images are already embedded and need no filesystem lookup.
   let imageCount = 0;
+  const pendingNodes = [...document.nodes];
+  while (pendingNodes.length) {
+    const node = pendingNodes.pop()!;
+    if (node.inlineImageRange) imageCount++;
+    if (node.children) pendingNodes.push(...node.children);
+  }
   let totalAssetBytes = 0;
   let rejectedAssets: readonly RejectedAsset[] = [];
 
@@ -272,7 +279,7 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
         : [options.baseDir];
     const assetResult = collectInlineExportAssets(document, options.baseDir, allowedRoots);
     images = assetResult.images;
-    imageCount = assetResult.imageCount;
+    imageCount += assetResult.imageCount;
     totalAssetBytes = assetResult.totalBytes;
     rejectedAssets = assetResult.rejected;
     if (options.strictAssets && rejectedAssets.length > 0) {

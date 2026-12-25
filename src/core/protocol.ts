@@ -111,6 +111,7 @@ export interface WorkerRuntimeOptions {
 }
 
 export interface WorkerAnalyzeRequest {
+  readonly reuseSource?: boolean;
   readonly kind: 'analyze';
   readonly requestId: string;
   readonly doc: DocumentIdentity;
@@ -270,6 +271,7 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
         isDocumentIdentity(value.doc) &&
         typeof value.source === 'string' &&
         isValidWorkerOptions(value.options) &&
+        (value.reuseSource === undefined || typeof value.reuseSource === 'boolean') &&
         (value.strict === undefined || typeof value.strict === 'boolean')
       );
     case 'complete':
@@ -339,6 +341,7 @@ export interface RenderSnapshotMessage {
   readonly type: 'renderSnapshot';
   readonly doc: DocumentIdentity;
   readonly compiled: unknown;
+  readonly compiledSourceOmitted?: boolean;
   readonly source: string;
   readonly colorScheme: PreviewColorScheme;
   readonly locale: PreviewLocale;

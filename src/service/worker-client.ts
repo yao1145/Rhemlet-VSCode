@@ -269,7 +269,15 @@ export class WorkerClient implements AnalysisTransport {
       this.inFlightAnalyzeByDoc.delete(wasAnalyzeDocKey);
     }
 
-    pending.resolve(raw);
+    let response = raw;
+    if (raw.ok && raw.requestKind === 'analyze' && pending.request.kind === 'analyze') {
+      const payload = raw.payload as WorkerAnalyzePayload;
+      if (payload?.sourceOmitted && payload.document) {
+        const document = { ...payload.document, source: pending.request.source };
+        response = { ...raw, payload: { ...payload, document } };
+      }
+    }
+    pending.resolve(response);
 
     if (wasAnalyzeDocKey) {
       this.flushQueuedAnalyze(wasAnalyzeDocKey);
@@ -420,6 +428,7 @@ export class WorkerClient implements AnalysisTransport {
   analyze(params: AnalyzeRequestParams): Promise<WorkerResponse<WorkerAnalyzePayload>> {
     return this.send<WorkerAnalyzePayload>({
       kind: 'analyze',
+      reuseSource: params.source.length > 100_000,
       requestId: this.nextRequestId(),
       doc: params.doc,
       source: params.source,

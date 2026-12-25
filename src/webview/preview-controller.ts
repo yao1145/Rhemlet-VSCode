@@ -202,13 +202,11 @@ export function createAssetResolvers(
       return false;
     }
     // kind === 'image'
+    if (ALLOWED_RASTER_DATA_RE.test(url)) return true;
     if (lookupAssetUri(url, assetUris) !== null) {
       return true;
     }
     if (ALLOWED_REMOTE_IMAGE_SCHEME_RE.test(url)) {
-      return true;
-    }
-    if (ALLOWED_RASTER_DATA_RE.test(url)) {
       return true;
     }
     return false;
@@ -218,11 +216,12 @@ export function createAssetResolvers(
     if (typeof url !== 'string' || url.length === 0 || CONTROL_CHAR_RE.test(url)) {
       return null;
     }
+    if (ALLOWED_RASTER_DATA_RE.test(url)) return url;
     const mapped = lookupAssetUri(url, assetUris);
     if (mapped !== null) {
       return mapped;
     }
-    if (ALLOWED_REMOTE_IMAGE_SCHEME_RE.test(url) || ALLOWED_RASTER_DATA_RE.test(url)) {
+    if (ALLOWED_REMOTE_IMAGE_SCHEME_RE.test(url)) {
       return url;
     }
     return null;
@@ -367,7 +366,10 @@ export class PreviewController {
 
     const diagnostics = normalizePreviewDiagnostics(message.diagnostics);
     const assetUris = extractAssetUris(message);
-    const nextCompiled = isCompiledLocalDocument(message.compiled) ? message.compiled : null;
+    let nextCompiled = isCompiledLocalDocument(message.compiled) ? message.compiled : null;
+    if (nextCompiled && message.compiledSourceOmitted) {
+      nextCompiled = { ...nextCompiled, source: message.source };
+    }
     const effectiveState: PreviewRenderState =
       message.renderState ?? (message.stale === true ? 'stale-previous' : 'normal');
 
