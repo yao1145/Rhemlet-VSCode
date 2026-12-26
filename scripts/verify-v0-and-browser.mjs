@@ -45,6 +45,20 @@ function resolveSiblingRepo(candidates) {
   return path.join(WORKSPACE_CONTAINER, candidates[0]);
 }
 
+function resolveEngineExamplePath(...segments) {
+  const direct = path.join(REPO_ROOT, 'node_modules', '@rhemlet', 'engine', 'examples', ...segments);
+  if (existsSync(direct)) return direct;
+  try {
+    const req = createRequire(import.meta.url);
+    const pkgDir = path.dirname(req.resolve('@rhemlet/engine/package.json', { paths: [REPO_ROOT] }));
+    const installed = path.join(pkgDir, 'examples', ...segments);
+    if (existsSync(installed)) return installed;
+  } catch {
+    // Fall back to sibling engine checkout if installed package examples are unavailable.
+  }
+  return path.join(resolveSiblingRepo(['Rhemlet', 'ReactiveMD']), 'examples', ...segments);
+}
+
 const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
 const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
 
@@ -66,7 +80,7 @@ const EXAMPLES = {
   longLecture: path.join(REPO_ROOT, 'examples', 'long-lecture.rmd'),
 };
 
-const DISCOUNT_FIXTURE_DIR = path.join(ENGINE_REPO_DIR, 'examples', 'p4-discount-selector');
+const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
 const SCIFI_THEME_DIR = path.join(MARKET_REPO_DIR, 'theme', 'sci-fi');
 
 const DISCOUNT_SCIFI_SOURCE = [

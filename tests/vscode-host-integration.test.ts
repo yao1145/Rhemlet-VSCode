@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -709,7 +709,7 @@ vi.mock('vscode', () => ({
 
 import type { RenderSnapshotMessage, RequestStateSnapshotMessage } from '../src/core/protocol';
 import { activate, deactivate } from '../src/extension';
-import { linkProjectPackages } from './project-fixture';
+import { linkProjectPackages, resolveEngineExamplePath } from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
 import { readRhemletConfig } from '../src/vscode/config';
 import { PreviewManager } from '../src/vscode/preview-manager';
@@ -1259,13 +1259,7 @@ describe('VS Code extension host integration', () => {
 
   it('P2-4: refreshes diagnostics and preview snapshot immediately after enabling project extensions without editing source', async () => {
     linkProjectPackages(tmpDir);
-    const discountFixtureDir = path.resolve(
-      ['Rhemlet', 'ReactiveMD']
-        .map((name) => path.resolve(repoRoot, '..', name))
-        .find((dir) => existsSync(dir)) ?? path.resolve(repoRoot, '..', 'Rhemlet'),
-      'examples',
-      'p4-discount-selector',
-    );
+    const discountFixtureDir = resolveEngineExamplePath('p4-discount-selector');
     const pluginDir = path.join(tmpDir, 'plugin', 'discount-selector');
     mkdirSync(pluginDir, { recursive: true });
     cpSync(path.join(discountFixtureDir, 'src'), path.join(pluginDir, 'src'), { recursive: true });

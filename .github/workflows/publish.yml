@@ -101,23 +101,19 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Target: rhemlet-vscode@$version ($tag), engine @rhemlet/engine@$engine_version"
 
-      # Unit tests and E2E read engine examples and sci-fi theme from sibling directories.
-      - name: Clone sibling fixture repositories
+      # Unit tests and E2E read engine examples directly from the installed
+      # @rhemlet/engine package and the directory-discovery sci-fi theme from
+      # the sibling Rhemlet-Market checkout.
+      - name: Verify engine fixtures and clone Rhemlet-Market
         shell: bash
-        env:
-          ENGINE_VERSION: ${{ steps.meta.outputs.engine_version }}
         run: |
           set -euo pipefail
           PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
-          ENGINE_TAG="v$ENGINE_VERSION"
-          if [ ! -d "$PARENT_DIR/Rhemlet" ]; then
-            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/Rhemlet.git "$PARENT_DIR/Rhemlet"
-          fi
+          test -d node_modules/@rhemlet/engine/examples/p4-discount-selector/src
+          test -f node_modules/@rhemlet/engine/examples/local/structured-samples.rmd
           if [ ! -d "$PARENT_DIR/Rhemlet-Market" ]; then
             git clone --depth 1 https://github.com/yao1145/Rhemlet-Market.git "$PARENT_DIR/Rhemlet-Market"
           fi
-          test -d "$PARENT_DIR/Rhemlet/examples/p4-discount-selector/src"
-          test -f "$PARENT_DIR/Rhemlet/examples/local/structured-samples.rmd"
           test -d "$PARENT_DIR/Rhemlet-Market/theme/sci-fi"
           mkdir -p "$PARENT_DIR/artifacts"
 

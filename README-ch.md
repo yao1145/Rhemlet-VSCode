@@ -140,7 +140,7 @@ npx --yes playwright@1.64.1 install chromium
 node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
 ```
 
-`verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本要求本仓库旁边存在同级目录 `Rhemlet`（或旧名 `ReactiveMD`，含 `examples/p4-discount-selector`）和 `Rhemlet-Market`（或旧名 `RMD-Market`，含 `theme/sci-fi`），测试报告写入 `../artifacts/vsix-e2e-report.json`。
+`verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本直接从已安装的 `@rhemlet/engine` 包读取引擎示例（若缺失则回退到同级 `Rhemlet` 或旧名 `ReactiveMD` 目录），要求本仓库旁边存在同级目录 `Rhemlet-Market`（或旧名 `RMD-Market`，含 `theme/sci-fi`），测试报告写入 `../artifacts/vsix-e2e-report.json`。
 
 ## 已知限制
 

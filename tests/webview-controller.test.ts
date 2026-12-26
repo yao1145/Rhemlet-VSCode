@@ -1,9 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { compileLocal, createLocalRuntime } from '@rhemlet/engine';
 import { renderLocalStaticDocument } from '@rhemlet/engine/react/server';
+import { resolveEngineExamplePath } from './project-fixture';
 import {
   PreviewController,
   createAssetResolvers,
@@ -16,21 +15,7 @@ import {
 } from '../src/webview/project-bridge';
 import type { DocumentIdentity, RenderSnapshotMessage } from '../src/core/protocol';
 
-const testDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(testDir, '..');
-function resolveSiblingRepo(candidates: readonly string[]): string {
-  for (const name of candidates) {
-    const candidate = path.resolve(repoRoot, '..', name);
-    if (existsSync(candidate)) return candidate;
-  }
-  return path.resolve(repoRoot, '..', candidates[0]);
-}
-const samplesPath = path.resolve(
-  resolveSiblingRepo(['Rhemlet', 'ReactiveMD']),
-  'examples',
-  'local',
-  'structured-samples.rmd',
-);
+const samplesPath = resolveEngineExamplePath('local', 'structured-samples.rmd');
 
 function makeDocIdentity(overrides: Partial<DocumentIdentity> = {}): DocumentIdentity {
   return {

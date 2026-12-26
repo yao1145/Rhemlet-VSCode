@@ -48,13 +48,21 @@ function resolveSiblingRepo(candidates) {
   return path.resolve(WORKSPACE_ROOT, candidates[0]);
 }
 
-const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
+function resolveEngineExamplePath(...segments) {
+  const direct = path.resolve(REPO_ROOT, 'node_modules', '@rhemlet', 'engine', 'examples', ...segments);
+  if (existsSync(direct)) return direct;
+  try {
+    const pkgDir = path.dirname(require.resolve('@rhemlet/engine/package.json', { paths: [REPO_ROOT] }));
+    const installed = path.resolve(pkgDir, 'examples', ...segments);
+    if (existsSync(installed)) return installed;
+  } catch {
+    // Fall back to sibling engine checkout if installed package examples are unavailable.
+  }
+  return path.resolve(resolveSiblingRepo(['Rhemlet', 'ReactiveMD']), 'examples', ...segments);
+}
+
 const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
-const DISCOUNT_FIXTURE_DIR = path.resolve(
-  ENGINE_REPO_DIR,
-  'examples',
-  'p4-discount-selector',
-);
+const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
 const SCIFI_THEME_DIR = path.resolve(MARKET_REPO_DIR, 'theme', 'sci-fi');
 
 const EOCD_SIGNATURE = 0x06054b50;
@@ -1428,6 +1436,8 @@ async function main() {
           panel.dispose();
           return {
             restoredDiscountHistory: true,
+            discountFixtureDir: DISCOUNT_FIXTURE_DIR,
+            scifiThemeDir: SCIFI_THEME_DIR,
             initialHostConfigKey,
             refreshedHostConfigKey: refreshedSnap.doc.hostConfigKey,
             remainingDiagnostics: (mock.state.diagnosticsMap.get(docUriKey) ?? []).length,

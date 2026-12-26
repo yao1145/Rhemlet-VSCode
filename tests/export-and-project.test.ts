@@ -24,33 +24,20 @@ import {
   PdfUnavailableError,
   probePdfCapability,
 } from '../src/export/pdf-exporter';
-import { linkProjectPackages } from './project-fixture';
+import {
+  linkProjectPackages,
+  resolveEngineExamplePath,
+  resolveSiblingRepo,
+} from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
 import { RhemletLanguageService } from '../src/service/language-service';
 import { createInProcessTransport } from '../src/service/worker-client';
 import { createWorkerMessageHandler } from '../src/worker/analysis-worker';
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
-function resolveSiblingRepo(candidates: readonly string[]): string {
-  for (const name of candidates) {
-    const candidate = path.resolve(WORKSPACE_ROOT, '..', name);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return path.resolve(WORKSPACE_ROOT, '..', candidates[0]);
-}
-const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
 const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
-const STRUCTURED_SAMPLES_PATH = path.resolve(
-  ENGINE_REPO_DIR,
-  'examples',
-  'local',
-  'structured-samples.rmd',
-);
-const DISCOUNT_FIXTURE_DIR = path.resolve(
-  ENGINE_REPO_DIR,
-  'examples',
-  'p4-discount-selector',
-);
+const STRUCTURED_SAMPLES_PATH = resolveEngineExamplePath('local', 'structured-samples.rmd');
+const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
 const SCIFI_THEME_DIR = path.resolve(MARKET_REPO_DIR, 'theme', 'sci-fi');
 
 // Minimal valid 1x1 transparent PNG.

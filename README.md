@@ -140,7 +140,7 @@ npx --yes playwright@1.64.1 install chromium
 node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
 ```
 
-`verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It expects `Rhemlet` (or legacy `ReactiveMD`, containing `examples/p4-discount-selector`) and `Rhemlet-Market` (or legacy `RMD-Market`, containing `theme/sci-fi`) checked out as sibling directories next to this repository, and writes `../artifacts/vsix-e2e-report.json`.
+`verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), expects `Rhemlet-Market` (or legacy `RMD-Market`, containing `theme/sci-fi`) checked out as a sibling directory next to this repository, and writes `../artifacts/vsix-e2e-report.json`.
 
 ## Known Limitations
 

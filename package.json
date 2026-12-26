@@ -307,7 +307,7 @@
     "esbuild": "^0.28.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@rhemlet/engine": "file:vendor/rhemlet-engine-0.12.2-c6d718a3184e.tgz",
+    "@rhemlet/engine": "file:vendor/rhemlet-engine-0.12.2-d74d2f8f8b3f.tgz",
     "typescript": "^5.8.0",
     "vite": "8.3.5",
     "vitest": "^5.0.5"

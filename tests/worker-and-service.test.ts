@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,21 +31,11 @@ import {
   type WorkerAnalyzePayload,
 } from '../src/worker/analysis-worker';
 
+import { resolveEngineExamplePath } from './project-fixture';
+
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, '..');
-function resolveSiblingRepo(candidates: readonly string[]): string {
-  for (const name of candidates) {
-    const candidate = path.resolve(repoRoot, '..', name);
-    if (existsSync(candidate)) return candidate;
-  }
-  return path.resolve(repoRoot, '..', candidates[0]);
-}
-const structuredSamplesPath = path.resolve(
-  resolveSiblingRepo(['Rhemlet', 'ReactiveMD']),
-  'examples',
-  'local',
-  'structured-samples.rmd',
-);
+const structuredSamplesPath = resolveEngineExamplePath('local', 'structured-samples.rmd');
 const structuredSamplesSource = readFileSync(structuredSamplesPath, 'utf8');
 
 const require = createRequire(import.meta.url);
