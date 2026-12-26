@@ -6,7 +6,7 @@
 
 ## 安装
 
-- **VS Code Marketplace**：在扩展视图中搜索并安装 `rhemlet.rhemlet-vscode`（发布者 `rhemlet`，显示名 **Rhemlet for VS Code**），或运行：
+- **VS Code Marketplace（正式发布后）**：在扩展视图中搜索并安装 `rhemlet.rhemlet-vscode`（发布者 `rhemlet`，显示名 **Rhemlet for VS Code**），或运行：
 
   ```sh
   code --install-extension rhemlet.rhemlet-vscode
@@ -19,6 +19,12 @@
   ```
 
   也可以在 VS Code 命令面板中执行 **Extensions: Install from VSIX...**（从 VSIX 安装扩展）并选择下载的文件。
+
+## 从 ReactiveMD 迁移
+
+已有的 `*.reactive.md` 文件不用改名；新文档使用 `.rmd`。如果也用 R Markdown，可在 VS Code 中选择语言模式，或仅为项目里的特定目录设置文件关联。已选 R Markdown 的文档只有在手动打开 Rhemlet 预览时才会被 Rhemlet 分析。
+
+扩展 ID 从 `reactivemd.reactive-md-vscode` 改为 `rhemlet.rhemlet-vscode`，需要单独安装。新条目上架前可以安装本地构建的 VSIX。快捷键和设置的前缀从 `reactiveMd.*` 改为 `rhemlet.*`，语言专用设置中的 `reactive-md` 改为 `rhemlet`，编辑器关联中的 `reactiveMd.editor` 改为 `rhemlet.editor`。禁用旧扩展后，原有快捷键仍可调用旧命令 ID。编译、预览、导出、纸型和预设优先读取明确设置的新键，否则沿用原设置。项目插件、主题目录与自定义 PDF 可执行文件需要在可信工作区核对路径并重新启用。
 
 ## 快速开始
 
@@ -140,7 +146,7 @@ npx --yes playwright@1.64.1 install chromium
 node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
 ```
 
-`verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本直接从已安装的 `@rhemlet/engine` 包读取引擎示例（若缺失则回退到同级 `Rhemlet` 或旧名 `ReactiveMD` 目录），要求本仓库旁边存在同级目录 `Rhemlet-Market`（或旧名 `RMD-Market`，含 `theme/sci-fi`），测试报告写入 `../artifacts/vsix-e2e-report.json`。
+`verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本直接从已安装的 `@rhemlet/engine` 包读取引擎示例（若缺失则回退到同级 `Rhemlet` 或旧名 `ReactiveMD` 目录），使用仓内的 `tests/fixtures/sci-fi` 验证主题目录发现，测试报告写入 `../artifacts/vsix-e2e-report.json`。如需验证真实 Market 主题，可将 `RHEMLET_TEST_THEME_DIR` 设为该仓库 `theme/sci-fi` 目录的绝对路径。
 
 ## 已知限制
 

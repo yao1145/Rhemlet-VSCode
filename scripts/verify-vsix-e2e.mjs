@@ -37,7 +37,8 @@ const Module = require('node:module');
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
 const WORKSPACE_ROOT = path.resolve(REPO_ROOT, '..');
-const DEFAULT_VSIX_PATH = path.resolve(REPO_ROOT, 'rhemlet-vscode-0.1.0.vsix');
+const manifest = require('../package.json');
+const DEFAULT_VSIX_PATH = path.resolve(REPO_ROOT, `${manifest.name}-${manifest.version}.vsix`);
 const REPORT_PATH = path.resolve(WORKSPACE_ROOT, 'artifacts', 'vsix-e2e-report.json');
 
 function resolveSiblingRepo(candidates) {
@@ -61,9 +62,10 @@ function resolveEngineExamplePath(...segments) {
   return path.resolve(resolveSiblingRepo(['Rhemlet', 'ReactiveMD']), 'examples', ...segments);
 }
 
-const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
 const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
-const SCIFI_THEME_DIR = path.resolve(MARKET_REPO_DIR, 'theme', 'sci-fi');
+const SCIFI_THEME_DIR = process.env.RHEMLET_TEST_THEME_DIR
+  ? path.resolve(process.env.RHEMLET_TEST_THEME_DIR)
+  : path.join(REPO_ROOT, 'tests', 'fixtures', 'sci-fi');
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CD_HEADER_SIGNATURE = 0x02014b50;
@@ -632,6 +634,13 @@ function createMockVscode() {
     const prefix = section ? `${section}.` : '';
     const scopeKey = resource ? normalizePathForCompare(resource.fsPath) : undefined;
     return {
+      inspect(key) {
+        const fullKey = `${prefix}${key}`;
+        return {
+          globalValue: state.config.get(fullKey),
+          workspaceFolderValue: scopeKey === undefined ? undefined : state.config.get(`${scopeKey}::${fullKey}`),
+        };
+      },
       get(key, defaultValue) {
         const fullKey = `${prefix}${key}`;
         if (scopeKey !== undefined) {
@@ -958,6 +967,7 @@ function createMockVscode() {
         return { dispose() {} };
       },
     },
+    extensions: { getExtension() { return undefined; } },
     commands: {
       registerCommand(id, handler) {
         state.commands.set(id, handler);

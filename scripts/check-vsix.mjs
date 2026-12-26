@@ -14,6 +14,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
+import { checkReleaseIdentity, checkVsixIdentity } from './check-release-identity.mjs';
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CD_HEADER_SIGNATURE = 0x02014b50;
@@ -156,6 +157,8 @@ function extractZipEntry(buffer, entry) {
 }
 
 function validateMetadata(pkg, entryNames, failures) {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  try { checkReleaseIdentity(pkg, manifest.version); } catch (error) { failures.push(error.message); }
   for (const field of ['name', 'publisher', 'version', 'displayName', 'description', 'license', 'icon']) {
     if (!isNonEmptyString(pkg[field])) {
       failures.push(`package.json missing or empty required field: "${field}"`);
@@ -275,6 +278,13 @@ function main() {
     } catch (error) {
       failures.push(`Failed to read/parse extension/package.json: ${error.message}`);
     }
+  }
+
+  const identityEntry = fileEntries.find((entry) => entry.name === 'extension.vsixmanifest');
+  if (!identityEntry) failures.push('Missing extension.vsixmanifest');
+  else if (pkg) {
+    try { checkVsixIdentity(extractZipEntry(buffer, identityEntry).toString('utf8'), pkg.version); }
+    catch (error) { failures.push(`extension.vsixmanifest: ${error.message}`); }
   }
 
   // Print concise report.

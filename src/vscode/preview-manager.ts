@@ -81,6 +81,7 @@ interface PreviewPanelEntry {
 }
 
 export interface PreviewManagerOptions {
+  readonly onLastClosed?: (uri: vscode.Uri) => void;
   readonly extensionPath: string;
   readonly projectManager: ProjectManager;
   readonly outputChannel: vscode.OutputChannel;
@@ -153,9 +154,11 @@ export class PreviewManager implements vscode.Disposable {
   private readonly entriesByUri = new Map<string, Set<PreviewPanelEntry>>();
   private readonly standaloneByUri = new Map<string, PreviewPanelEntry>();
   private stateRequestSeq = 0;
+  private readonly onLastClosed?: PreviewManagerOptions['onLastClosed'];
 
   constructor(options: PreviewManagerOptions) {
     this.extensionPath = options.extensionPath;
+    this.onLastClosed = options.onLastClosed;
     this.projectManager = options.projectManager;
     this.outputChannel = options.outputChannel;
   }
@@ -721,6 +724,7 @@ export class PreviewManager implements vscode.Disposable {
       set.delete(entry);
       if (set.size === 0) {
         this.entriesByUri.delete(entry.uriString);
+        this.onLastClosed?.(entry.documentUri);
       }
     }
     if (this.standaloneByUri.get(entry.uriString) === entry) {

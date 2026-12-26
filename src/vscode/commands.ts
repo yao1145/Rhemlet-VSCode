@@ -90,7 +90,7 @@ export function publishWorkspaceConfigOutcomes(
 ): void {
   const openByUri = new Map<string, vscode.TextDocument>();
   for (const doc of vscode.workspace.textDocuments) {
-    if (isRhemletDocument(doc)) {
+    if (isRhemletDocument(doc, deps.previewManager)) {
       openByUri.set(doc.uri.toString(), doc);
     }
   }
@@ -131,9 +131,9 @@ export interface CommandDependencies {
   readonly onProjectConfigChanged?: (root: string, state: WorkspaceProjectState) => void;
 }
 
-function getActiveRhemletDocument(): vscode.TextDocument | undefined {
+function getActiveRhemletDocument(previews: PreviewManager): vscode.TextDocument | undefined {
   const doc = vscode.window.activeTextEditor?.document;
-  if (isRhemletDocument(doc)) return doc;
+  if (isRhemletDocument(doc, previews)) return doc;
 
   const activeInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
   const uri = (activeInput as { uri?: vscode.Uri } | undefined)?.uri;
@@ -141,14 +141,14 @@ function getActiveRhemletDocument(): vscode.TextDocument | undefined {
   const uriString = uri.toString();
   return vscode.workspace.textDocuments.find(
     (candidate) =>
-      isRhemletDocument(candidate) && candidate.uri.toString() === uriString,
+      isRhemletDocument(candidate, previews) && candidate.uri.toString() === uriString,
   );
 }
 
 function getBaseFileName(document: vscode.TextDocument): string {
   if (document.uri.scheme === 'file') {
     const raw = path.basename(document.uri.fsPath);
-    if (raw.endsWith('.rmd')) return raw.slice(0, -'.rmd'.length);
+    if (/\.(?:reactive\.md|rmd)$/i.test(raw)) return raw.replace(/\.(?:reactive\.md|rmd)$/i, '') || 'document';
     return raw.replace(/\.[^.]+$/, '') || 'document';
   }
   return 'untitled';
@@ -464,7 +464,7 @@ async function resolveExportState(
 }
 
 async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): Promise<void> {
-  const document = getActiveRhemletDocument();
+  const document = getActiveRhemletDocument(deps.previewManager);
   if (!document) {
     void vscode.window.showErrorMessage('Open a Rhemlet (.rmd) document to export.');
     return;
@@ -583,7 +583,7 @@ async function runOpenPreview(
   deps: CommandDependencies,
   viewColumn: vscode.ViewColumn,
 ): Promise<void> {
-  const document = getActiveRhemletDocument();
+  const document = getActiveRhemletDocument(deps.previewManager);
   if (!document) {
     void vscode.window.showErrorMessage('Open a Rhemlet (.rmd) document to preview.');
     return;
@@ -635,7 +635,7 @@ async function runImportDataset(deps: CommandDependencies): Promise<void> {
 }
 
 async function runExportPdf(deps: CommandDependencies): Promise<void> {
-  const document = getActiveRhemletDocument();
+  const document = getActiveRhemletDocument(deps.previewManager);
   if (!document) {
     void vscode.window.showErrorMessage('Open a Rhemlet (.rmd) document to export PDF.');
     return;
@@ -856,7 +856,7 @@ async function runReloadProjectExtensions(deps: CommandDependencies): Promise<vo
 }
 
 async function runShowRuntimeInfo(deps: CommandDependencies): Promise<void> {
-  const activeDoc = getActiveRhemletDocument();
+  const activeDoc = getActiveRhemletDocument(deps.previewManager);
   const stats = await deps.languageService.getStats(activeDoc?.uri.toString());
   const cfg = readRhemletConfig(activeDoc?.uri);
 
@@ -894,36 +894,25 @@ async function runShowRuntimeInfo(deps: CommandDependencies): Promise<void> {
 }
 
 export function registerCommands(deps: CommandDependencies): void {
-  deps.context.subscriptions.push(
-    vscode.commands.registerCommand('rhemlet.openPreviewToSide', () =>
-      runOpenPreview(deps, vscode.ViewColumn.Beside),
-    ),
-    vscode.commands.registerCommand('rhemlet.openPreview', () =>
-      runOpenPreview(deps, vscode.ViewColumn.Active),
-    ),
-    vscode.commands.registerCommand('rhemlet.importDataset', () =>
-      runImportDataset(deps),
-    ),
-    vscode.commands.registerCommand('rhemlet.exportInteractiveHtml', () =>
-      runHtmlExport(deps, 'interactive'),
-    ),
-    vscode.commands.registerCommand('rhemlet.exportStaticHtml', () =>
-      runHtmlExport(deps, 'static'),
-    ),
-    vscode.commands.registerCommand('rhemlet.exportPdf', () =>
-      runExportPdf(deps),
-    ),
-    vscode.commands.registerCommand('rhemlet.enableProjectExtensions', () =>
-      runEnableProjectExtensions(deps),
-    ),
-    vscode.commands.registerCommand('rhemlet.disableProjectExtensions', () =>
-      runDisableProjectExtensions(deps),
-    ),
-    vscode.commands.registerCommand('rhemlet.reloadProjectExtensions', () =>
-      runReloadProjectExtensions(deps),
-    ),
-    vscode.commands.registerCommand('rhemlet.showRuntimeInfo', () =>
-      runShowRuntimeInfo(deps),
-    ),
-  );
+  const handlers: Record<string, () => unknown> = {
+    openPreviewToSide: () => runOpenPreview(deps, vscode.ViewColumn.Beside),
+    openPreview: () => runOpenPreview(deps, vscode.ViewColumn.Active),
+    importDataset: () => runImportDataset(deps),
+    exportInteractiveHtml: () => runHtmlExport(deps, 'interactive'),
+    exportStaticHtml: () => runHtmlExport(deps, 'static'),
+    exportPdf: () => runExportPdf(deps),
+    enableProjectExtensions: () => runEnableProjectExtensions(deps),
+    disableProjectExtensions: () => runDisableProjectExtensions(deps),
+    reloadProjectExtensions: () => runReloadProjectExtensions(deps),
+    showRuntimeInfo: () => runShowRuntimeInfo(deps),
+  };
+  // The new extension has a separate Marketplace identity. Leave the old
+  // command namespace to its original extension if it is enabled alongside us.
+  const provideAliases = !vscode.extensions.getExtension('reactivemd.reactive-md-vscode');
+  for (const [name, handler] of Object.entries(handlers)) {
+    deps.context.subscriptions.push(vscode.commands.registerCommand(`rhemlet.${name}`, handler));
+    if (provideAliases) {
+      deps.context.subscriptions.push(vscode.commands.registerCommand(`reactiveMd.${name}`, handler));
+    }
+  }
 }

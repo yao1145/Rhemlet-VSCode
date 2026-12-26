@@ -1,0 +1,3 @@
+@layer rhm.themes {
+  [data-rhm-theme="sci-fi"] { --fixture-accent: #496a82; }
+}

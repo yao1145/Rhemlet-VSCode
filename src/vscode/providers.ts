@@ -8,6 +8,7 @@ import type { AuthorCompletionWithFunctions } from '@rhemlet/engine/authoring';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
 import type { SourceRange } from '../core/position';
 import type { RhemletLanguageService } from '../service/language-service';
+import type { PreviewManager } from './preview-manager';
 import { readRhemletConfig, resolveWorkspaceRoot, toWorkerRuntimeOptions } from './config';
 
 export const RHEMLET_LANGUAGE_ID = 'rhemlet';
@@ -17,14 +18,13 @@ export const RHEMLET_SELECTOR: vscode.DocumentSelector = [
   { language: RHEMLET_LANGUAGE_ID },
 ];
 
-export function isRhemletDocument(doc: vscode.TextDocument | undefined): doc is vscode.TextDocument {
-  if (doc === undefined) return false;
-  if (doc.languageId === RHEMLET_LANGUAGE_ID) return true;
-  const candidate =
-    typeof doc.fileName === 'string' && doc.fileName.length > 0
-      ? doc.fileName
-      : doc.uri?.path ?? '';
-  return candidate.toLowerCase().endsWith('.rmd');
+export function isRhemletDocument(
+  doc: vscode.TextDocument | undefined,
+  previews?: Pick<PreviewManager, 'hasOpenPreview'>,
+): doc is vscode.TextDocument {
+  // VS Code resolves associations and explicit language choices. Never classify
+  // an R Markdown document by its case-insensitive .Rmd/.rmd suffix.
+  return doc !== undefined && (doc.languageId === RHEMLET_LANGUAGE_ID || previews?.hasOpenPreview(doc.uri) === true);
 }
 
 export function sourceRangeToVsCodeRange(

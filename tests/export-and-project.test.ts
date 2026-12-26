@@ -27,7 +27,6 @@ import {
 import {
   linkProjectPackages,
   resolveEngineExamplePath,
-  resolveSiblingRepo,
 } from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
 import { RhemletLanguageService } from '../src/service/language-service';
@@ -35,10 +34,11 @@ import { createInProcessTransport } from '../src/service/worker-client';
 import { createWorkerMessageHandler } from '../src/worker/analysis-worker';
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
-const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
 const STRUCTURED_SAMPLES_PATH = resolveEngineExamplePath('local', 'structured-samples.rmd');
 const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
-const SCIFI_THEME_DIR = path.resolve(MARKET_REPO_DIR, 'theme', 'sci-fi');
+const SCIFI_THEME_DIR = process.env.RHEMLET_TEST_THEME_DIR
+  ? path.resolve(process.env.RHEMLET_TEST_THEME_DIR)
+  : path.join(WORKSPACE_ROOT, 'tests', 'fixtures', 'sci-fi');
 
 // Minimal valid 1x1 transparent PNG.
 const TINY_PNG_BYTES = Buffer.from(
@@ -88,7 +88,7 @@ async function populateDiscountAndSciFiWorkspace(root: string): Promise<void> {
     'utf8',
   );
 
-  // Copy real sci-fi theme into theme/sci-fi.
+  // A standalone fixture by default; callers can opt into a Market checkout.
   await cp(SCIFI_THEME_DIR, themeDir, { recursive: true });
 }
 

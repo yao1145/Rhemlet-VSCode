@@ -241,6 +241,7 @@ const mock = vi.hoisted(() => {
     MockDocumentSymbol,
     MockRelativePattern,
     state: {
+      legacyExtensionEnabled: false,
       isTrusted: true,
       activeThemeKind: 1,
       envLanguage: 'en',
@@ -455,6 +456,9 @@ vi.mock('vscode', () => ({
     getConfiguration(section?: string) {
       const prefix = section ? `${section}.` : '';
       return {
+        inspect(key: string) {
+          return { globalValue: mock.state.config.get(`${prefix}${key}`) };
+        },
         get<T>(key: string, defaultValue?: T): T {
           const fullKey = `${prefix}${key}`;
           return (mock.state.config.has(fullKey) ? mock.state.config.get(fullKey) : defaultValue) as T;
@@ -691,6 +695,11 @@ vi.mock('vscode', () => ({
       return { dispose() {} };
     },
   },
+  extensions: {
+    getExtension(id: string) {
+      return id === 'reactivemd.reactive-md-vscode' && mock.state.legacyExtensionEnabled ? {} : undefined;
+    },
+  },
   commands: {
     registerCommand(id: string, handler: (...args: unknown[]) => unknown) {
       mock.state.commands.set(id, handler);
@@ -747,6 +756,7 @@ describe('VS Code extension host integration', () => {
     tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-host-'));
     storageDir = path.join(tmpDir, 'storage');
 
+    mockState.legacyExtensionEnabled = false;
     mockState.isTrusted = true;
     mockState.activeThemeKind = 1;
     mockState.envLanguage = 'en';
@@ -1126,6 +1136,58 @@ describe('VS Code extension host integration', () => {
     expect(mockState.errorMessages.some((m) => /Failed to read dataset file/i.test(m))).toBe(true);
   });
 
+  it('reads safe pre-rename preferences until explicitly overridden; executable settings need a fresh opt-in', () => {
+    for (const [key, value] of Object.entries({
+      'reactiveMd.preview.locale': 'zh', 'reactiveMd.compiler.backend': 'js',
+      'reactiveMd.preview.syncScroll': false, 'reactiveMd.projectExtensions.enabled': true,
+      'reactiveMd.projectExtensions.extensionsEntry': 'plugins.ts', 'reactiveMd.pdf.executablePath': '/old/browser',
+    })) mockState.config.set(key, value);
+    const old = readRhemletConfig();
+    expect([old.locale, old.compilerBackend, old.syncScroll]).toEqual(['zh', 'js', false]);
+    expect(old.projectExtensions.enabled).toBe(false);
+    expect(old.projectExtensions.extensionsEntry).toBeUndefined();
+    expect(old.pdfExecutablePath).toBeUndefined();
+    mockState.config.set('rhemlet.preview.locale', 'auto');
+    mockState.config.set('rhemlet.preview.syncScroll', true);
+    expect(readRhemletConfig().locale).toBe('en');
+    expect(readRhemletConfig().syncScroll).toBe(true);
+  });
+
+  it('keeps old keybindings usable without adding duplicate palette entries', async () => {
+    const manifest = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    await activate(makeExtensionContext(storageDir) as never);
+    for (const { command } of manifest.contributes.commands) {
+      const legacy = command.replace(/^rhemlet\./, 'reactiveMd.');
+      expect(legacy).not.toBe(command);
+      expect(manifest.activationEvents).toContain('onCommand:' + legacy);
+      expect(mockState.commands.get(legacy)).toBe(mockState.commands.get(command));
+    }
+    await mockState.commands.get('reactiveMd.showRuntimeInfo')?.();
+    expect(mockState.outputLines).toContain('=== Rhemlet Runtime Info ===');
+  });
+
+  it('leaves command ownership to the original extension if enabled', async () => {
+    mockState.legacyExtensionEnabled = true;
+    await activate(makeExtensionContext(storageDir) as never);
+    expect(mockState.commands.has('rhemlet.openPreview')).toBe(true);
+    expect(mockState.commands.has('reactiveMd.openPreview')).toBe(false);
+  });
+
+  it('ignores a .Rmd assigned to R Markdown; legacy source in Rhemlet mode still previews', async () => {
+    const other = createMockDocument(MockUri.file(path.join(tmpDir, 'lab.Rmd')), '# R Markdown', 'rmd');
+    const ours = createMockDocument(MockUri.file(path.join(tmpDir, 'lab.reactive.md')), '# Rhemlet', 'rhemlet');
+    mockState.textDocuments = [other, ours];
+    mockState.activeTextEditor = createMockEditor(other);
+    await activate(makeExtensionContext(storageDir) as never);
+    expect(mockState.diagnosticsMap.has(other.uri.toString())).toBe(false);
+    expect(mockState.diagnosticsMap.has(ours.uri.toString())).toBe(true);
+    await mockState.commands.get('rhemlet.openPreview')?.();
+    expect(mockState.createdPanels).toHaveLength(0);
+    mockState.activeTextEditor = createMockEditor(ours);
+    await mockState.commands.get('reactiveMd.openPreview')?.();
+    expect(mockState.createdPanels).toHaveLength(1);
+  });
+
   it('blocks project extensions and ignores custom pdf.executablePath in Restricted Mode', async () => {
     mockState.isTrusted = false;
     mockState.config.set('rhemlet.projectExtensions.enabled', true);
@@ -1428,7 +1490,7 @@ describe('VS Code extension host integration', () => {
     expect(reopenMsg.stale).toBe(false);
   });
 
-  it('registers Rhemlet custom editor as an option for *.rmd, syncs live previews, navigates source, and cleans up', async () => {
+  it.each(['rhemlet', 'rmd'])('only an explicitly opened Rhemlet custom editor opts in a %s document; syncs, navigates, and cleans up', async (languageId) => {
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       contributes: {
         customEditors: Array<{
@@ -1445,7 +1507,7 @@ describe('VS Code extension host integration', () => {
     expect(manifestEntry).toBeDefined();
     expect(manifestEntry?.displayName).toBe('Interactive Preview');
     expect(manifestEntry?.priority).toBe('option');
-    expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.rmd' }]);
+    expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.rmd' }, { filenamePattern: '*.reactive.md' }]);
 
     const vscode = await import('vscode');
     const docPath = path.join(tmpDir, 'custom-editor.rmd');
@@ -1456,7 +1518,7 @@ describe('VS Code extension host integration', () => {
       '',
       'Units doubled: {{ units * 2 }}',
     ].join('\n');
-    const doc = createMockDocument(MockUri.file(docPath), source, 'rhemlet', 1);
+    const doc = createMockDocument(MockUri.file(docPath), source, languageId, 1);
     mockState.textDocuments = [doc];
     mockState.activeTextEditor = undefined;
     mockState.visibleTextEditors = [];

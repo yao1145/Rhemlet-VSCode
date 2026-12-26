@@ -119,25 +119,47 @@ export function resolveWorkspaceRoot(uri: vscode.Uri): string | undefined {
   return vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath;
 }
 
+// A registered default is not an explicit choice. An explicitly configured
+// Rhemlet value wins even when it equals the default, is false or is empty.
+function hasUserValue<T>(cfg: vscode.WorkspaceConfiguration, key: string): boolean {
+  const value = cfg.inspect<T>(key);
+  return value !== undefined && [
+    value.workspaceFolderLanguageValue, value.workspaceLanguageValue, value.globalLanguageValue,
+    value.workspaceFolderValue, value.workspaceValue, value.globalValue,
+  ].some((entry) => entry !== undefined);
+}
+
+export function affectsRhemletConfiguration(
+  event: vscode.ConfigurationChangeEvent, key = '', scope?: vscode.Uri,
+): boolean {
+  const suffix = key ? `.${key}` : '';
+  return event.affectsConfiguration('rhemlet' + suffix, scope) || event.affectsConfiguration('reactiveMd' + suffix, scope);
+}
+
 /**
  * Read `rhemlet.*` settings for `resource` while enforcing Workspace Trust
  * via `canUseProjectExtensions` and `canUseCustomPdfExecutable`.
  */
 export function readRhemletConfig(resource?: vscode.Uri): RhemletConfig {
   const cfg = vscode.workspace.getConfiguration('rhemlet', resource);
+  const legacy = vscode.workspace.getConfiguration('reactiveMd', resource);
+  const getPreference = <T>(key: string, fallback: T): T => {
+    if (!hasUserValue<T>(cfg, key) && hasUserValue<T>(legacy, key)) return legacy.get<T>(key, fallback);
+    return cfg.get<T>(key, fallback);
+  };
   const isTrusted = vscode.workspace.isTrusted === true;
 
-  const compilerBackend = normalizeBackend(cfg.get<string>('compiler.backend', 'auto'));
+  const compilerBackend = normalizeBackend(getPreference<string>('compiler.backend', 'auto'));
   const colorSchemePreference = normalizeColorSchemePreference(
-    cfg.get<string>('preview.colorScheme', 'auto'),
+    getPreference<string>('preview.colorScheme', 'auto'),
   );
-  const localePreference = normalizeLocalePreference(cfg.get<string>('preview.locale', 'auto'));
-  const syncScroll = cfg.get<boolean>('preview.syncScroll', true) !== false;
+  const localePreference = normalizeLocalePreference(getPreference<string>('preview.locale', 'auto'));
+  const syncScroll = getPreference<boolean>('preview.syncScroll', true) !== false;
   const exportDefaultStateSource = normalizeStateSource(
-    cfg.get<string>('export.defaultStateSource', 'initial'),
+    getPreference<string>('export.defaultStateSource', 'initial'),
   );
-  const exportAssets = normalizeAssetMode(cfg.get<string>('export.assets', 'inline'));
-  const pdfFormat = normalizePdfFormat(cfg.get<string>('pdf.format', 'A4'));
+  const exportAssets = normalizeAssetMode(getPreference<string>('export.assets', 'inline'));
+  const pdfFormat = normalizePdfFormat(getPreference<string>('pdf.format', 'A4'));
 
   const rawPdfExecutable = nonEmptyTrimmed(cfg.get<string>('pdf.executablePath', ''));
   const pdfTrusted = canUseCustomPdfExecutable(isTrusted);
@@ -149,7 +171,7 @@ export function readRhemletConfig(resource?: vscode.Uri): RhemletConfig {
   const rawThemeDir = nonEmptyTrimmed(cfg.get<string>('projectExtensions.themeDir', 'theme')) ?? 'theme';
   const rawExtensionsEntry = nonEmptyTrimmed(cfg.get<string>('projectExtensions.extensionsEntry', ''));
   const defaultPreset = normalizeDefaultPreset(
-    cfg.get<string>('projectExtensions.defaultPreset', 'default'),
+    getPreference<string>('projectExtensions.defaultPreset', 'default'),
   );
 
   const projectTrusted = canUseProjectExtensions(isTrusted);

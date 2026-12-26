@@ -6,7 +6,7 @@ Author, diagnose, preview, and export interactive `.rmd` documents directly in V
 
 ## Installation
 
-- **VS Code Marketplace**: Install extension `rhemlet.rhemlet-vscode` (publisher `rhemlet`, display name **Rhemlet for VS Code**) from the Extensions view, or run:
+- **VS Code Marketplace (after publication)**: Install extension `rhemlet.rhemlet-vscode` (publisher `rhemlet`, display name **Rhemlet for VS Code**) from the Extensions view, or run:
 
   ```sh
   code --install-extension rhemlet.rhemlet-vscode
@@ -19,6 +19,12 @@ Author, diagnose, preview, and export interactive `.rmd` documents directly in V
   ```
 
   You can also run **Extensions: Install from VSIX...** in VS Code's Command Palette and select the downloaded file.
+
+## Moving from ReactiveMD
+
+Existing `*.reactive.md` files open in Rhemlet without renaming. New files use `.rmd`. If you also use R Markdown, choose the intended language in VS Code or set a **workspace** association for the relevant directory. Rhemlet leaves documents in R Markdown mode alone unless you explicitly open a Rhemlet preview.
+
+The extension ID changed from `reactivemd.reactive-md-vscode` to `rhemlet.rhemlet-vscode`. Install the new extension separately; use the locally built VSIX if the new Marketplace listing is not live yet. Replace `reactiveMd.*` with `rhemlet.*` in keybindings and settings, `reactive-md` with `rhemlet` in language-specific overrides, and `reactiveMd.editor` with `rhemlet.editor` in editor associations. Old command IDs still work if the old extension is disabled. Existing compiler, preview, export, paper-format and preset preferences are read unless you explicitly set the new key. For a trusted project, review and set the new extension/plugin paths, opt-in flag and custom PDF executable before using them; these executable settings are not inherited.
 
 ## Quick Start
 
@@ -140,7 +146,7 @@ npx --yes playwright@1.64.1 install chromium
 node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
 ```
 
-`verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), expects `Rhemlet-Market` (or legacy `RMD-Market`, containing `theme/sci-fi`) checked out as a sibling directory next to this repository, and writes `../artifacts/vsix-e2e-report.json`.
+`verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), tests directory theme discovery with the in-repo `tests/fixtures/sci-fi` fixture, and writes `../artifacts/vsix-e2e-report.json`. To test a real Market checkout, set `RHEMLET_TEST_THEME_DIR` to the absolute path of its `theme/sci-fi` directory.
 
 ## Known Limitations
 

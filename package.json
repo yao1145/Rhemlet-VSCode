@@ -29,7 +29,18 @@
     "data"
   ],
   "main": "./dist/extension.cjs",
-  "activationEvents": [],
+  "activationEvents": [
+    "onCommand:reactiveMd.openPreviewToSide",
+    "onCommand:reactiveMd.openPreview",
+    "onCommand:reactiveMd.importDataset",
+    "onCommand:reactiveMd.exportInteractiveHtml",
+    "onCommand:reactiveMd.exportStaticHtml",
+    "onCommand:reactiveMd.exportPdf",
+    "onCommand:reactiveMd.enableProjectExtensions",
+    "onCommand:reactiveMd.disableProjectExtensions",
+    "onCommand:reactiveMd.reloadProjectExtensions",
+    "onCommand:reactiveMd.showRuntimeInfo"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -52,7 +63,8 @@
           "Rhemlet Markdown"
         ],
         "extensions": [
-          ".rmd"
+          ".rmd",
+          ".reactive.md"
         ],
         "configuration": "./language-configuration.json"
       }
@@ -75,6 +87,9 @@
         "selector": [
           {
             "filenamePattern": "*.rmd"
+          },
+          {
+            "filenamePattern": "*.reactive.md"
           }
         ]
       }

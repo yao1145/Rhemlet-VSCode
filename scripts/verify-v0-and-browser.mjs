@@ -7,7 +7,7 @@
  *   node scripts/verify-v0-and-browser.mjs
  *
  * Output:
- *   d:\Study\Projects\Rhemlet\artifacts\vscode-verification-report.json
+ *   ../artifacts/vscode-verification-report.json
  */
 
 import assert from 'node:assert/strict';
@@ -60,7 +60,6 @@ function resolveEngineExamplePath(...segments) {
 }
 
 const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
-const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
 
 const DIST_DIR = path.join(REPO_ROOT, 'dist');
 const WORKER_ENTRY = path.join(DIST_DIR, 'worker', 'analysis-worker.mjs');
@@ -81,7 +80,9 @@ const EXAMPLES = {
 };
 
 const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
-const SCIFI_THEME_DIR = path.join(MARKET_REPO_DIR, 'theme', 'sci-fi');
+const SCIFI_THEME_DIR = process.env.RHEMLET_TEST_THEME_DIR
+  ? path.resolve(process.env.RHEMLET_TEST_THEME_DIR)
+  : path.join(REPO_ROOT, 'tests', 'fixtures', 'sci-fi');
 
 const DISCOUNT_SCIFI_SOURCE = [
   '<theme name="sci-fi" />',

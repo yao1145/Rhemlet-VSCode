@@ -1,0 +1,5 @@
+/* Directory discovery, CSS import resolution and offline export test fixture. */
+@import './tokens.css';
+@layer rhm.themes {
+  [data-rhm-theme="sci-fi"] .local-interpolation { color: var(--fixture-accent); }
+}

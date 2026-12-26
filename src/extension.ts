@@ -15,6 +15,7 @@ import {
 } from './vscode/commands';
 import { registerRhemletCustomEditor } from './vscode/custom-editor';
 import {
+  affectsRhemletConfiguration,
   buildWorkspaceProjectConfig,
   readRhemletConfig,
   resolveWorkspaceRoot,
@@ -109,7 +110,7 @@ async function analyzeDocument(
   document: vscode.TextDocument,
   mode: 'open' | 'update',
 ): Promise<void> {
-  if (!isRhemletDocument(document)) return;
+  if (!isRhemletDocument(document, state.previewManager)) return;
   const cfg = readRhemletConfig(document.uri);
   const workspaceRoot = resolveWorkspaceRoot(document.uri);
   const uriString = document.uri.toString();
@@ -162,7 +163,7 @@ async function reloadWorkspaceFolder(
 async function syncAllWorkspaceFolders(state: ExtensionRuntimeState, event?: vscode.ConfigurationChangeEvent): Promise<void> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   for (const folder of folders) {
-    if (event && !event.affectsConfiguration('rhemlet.projectExtensions', folder.uri)) continue;
+    if (event && !affectsRhemletConfiguration(event, 'projectExtensions', folder.uri)) continue;
     const cfg = readRhemletConfig(folder.uri);
     if (cfg.isTrusted && cfg.projectExtensions.enabled) {
       await reloadWorkspaceFolder(state, folder);
@@ -195,6 +196,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     extensionPath: context.extensionPath,
     projectManager,
     outputChannel,
+    onLastClosed(uri) {
+      const doc = vscode.workspace.textDocuments.find((open) => open.uri.toString() === uri.toString());
+      if (!isRhemletDocument(doc) && languageService.getDocument(uri.toString())) {
+        clearDiagnostics(diagnostics, uri);
+        void languageService.closeDocument(uri.toString());
+      }
+    },
   });
 
   const state: ExtensionRuntimeState = {
@@ -235,8 +243,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void analyzeDocument(state, event.document, 'update');
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
-      if (!isRhemletDocument(doc)) return;
       const uriString = doc.uri.toString();
+      if (!isRhemletDocument(doc, state.previewManager) && !languageService.getDocument(uriString)) return;
       clearDiagnostics(diagnostics, doc.uri);
       void languageService.closeDocument(uriString);
     }),
@@ -245,7 +253,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.window.onDidChangeTextEditorSelection((event) => {
       const doc = event.textEditor.document;
-      if (!isRhemletDocument(doc)) return;
+      if (!isRhemletDocument(doc, state.previewManager)) return;
       const cfg = readRhemletConfig(doc.uri);
       if (!cfg.syncScroll) return;
       const selection = event.selections[0];
@@ -258,26 +266,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       previewManager.updateTheme();
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (!event.affectsConfiguration('rhemlet')) return;
+      if (!affectsRhemletConfiguration(event)) return;
 
       const latest = readRhemletConfig();
       languageService.setDefaultRuntimeOptions(toWorkerRuntimeOptions(latest));
 
-      if (event.affectsConfiguration('rhemlet.preview.colorScheme')) {
+      if (affectsRhemletConfiguration(event, 'preview.colorScheme')) {
         previewManager.updateTheme();
       }
-      if (event.affectsConfiguration('rhemlet.preview.locale')) {
+      if (affectsRhemletConfiguration(event, 'preview.locale')) {
         previewManager.refreshAll();
       }
-      if (event.affectsConfiguration('rhemlet.projectExtensions')) {
+      if (affectsRhemletConfiguration(event, 'projectExtensions')) {
         void syncAllWorkspaceFolders(state, event);
       }
       if (
-        event.affectsConfiguration('rhemlet.compiler.backend') ||
-        event.affectsConfiguration('rhemlet.preview.locale')
+        affectsRhemletConfiguration(event, 'compiler.backend') ||
+        affectsRhemletConfiguration(event, 'preview.locale')
       ) {
         for (const doc of vscode.workspace.textDocuments) {
-          if (isRhemletDocument(doc)) {
+          if (isRhemletDocument(doc, state.previewManager)) {
             void analyzeDocument(state, doc, 'update');
           }
         }
@@ -311,7 +319,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Analyze already-open rhemlet documents immediately on activation.
   await Promise.all(
     vscode.workspace.textDocuments
-      .filter((doc) => isRhemletDocument(doc))
+      .filter((doc) => isRhemletDocument(doc, state.previewManager))
       .map((doc) => analyzeDocument(state, doc, 'open')),
   );
 }

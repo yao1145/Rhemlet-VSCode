@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,7 @@ function parsePackagePrefix(filename, knownNames) {
 }
 
 const pkg = JSON.parse(readFileSync(packageJsonPath, 'utf8'));
+const lock = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 const failures = [];
 const fail = (message) => failures.push(message);
 
@@ -50,10 +52,27 @@ knownNames.sort((a, b) => b.length - a.length);
 
 const activeDirectFilenames = new Set();
 
+if (!activeRefs.some((ref) => ref.depName === '@rhemlet/engine')) {
+  fail('The VS Code build must pin a local @rhemlet/engine archive.');
+}
+
 for (const ref of activeRefs) {
   const targetPath = path.resolve(vendorDir, ref.relativeToVendor);
   if (!existsSync(targetPath)) {
     fail(`${ref.section}.${ref.depName} references missing archive: ${ref.specifier}.`);
+  }
+  if (ref.depName === '@rhemlet/engine' && existsSync(targetPath)) {
+    const entry = lock.packages?.['node_modules/@rhemlet/engine'];
+    const bytes = readFileSync(targetPath);
+    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+    const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64');
+    if (ref.relativeToVendor !== `rhemlet-engine-${entry?.version}-${hash}.tgz`) {
+      fail('Pinned engine filename must contain the scoped package stem, locked version and SHA-256 prefix.');
+    }
+    if (lock.packages?.['']?.[ref.section]?.[ref.depName] !== ref.specifier ||
+        entry?.resolved !== ref.specifier || entry?.integrity !== integrity) {
+      fail('Pinned engine archive does not match the lockfile dependency, resolved path or integrity.');
+    }
   }
   if (!ref.relativeToVendor.includes('/')) {
     activeDirectFilenames.add(ref.relativeToVendor);

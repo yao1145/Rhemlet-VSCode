@@ -793,7 +793,7 @@ describe('core/diagnostics', () => {
 });
 
 describe('manifest, TextMate grammar, and example documents', () => {
-  it('associates only .rmd and lists all 5 restricted config keys', () => {
+  it('associates .rmd and legacy .reactive.md (not .md) and lists all 5 restricted config keys', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       capabilities: { untrustedWorkspaces: { restrictedConfigurations: string[] } };
       contributes: {
@@ -809,13 +809,13 @@ describe('manifest, TextMate grammar, and example documents', () => {
 
     const lang = pkg.contributes.languages.find((l) => l.id === 'rhemlet');
     expect(lang).toBeDefined();
-    expect(lang?.extensions).toEqual(['.rmd']);
+    expect(lang?.extensions).toEqual(['.rmd', '.reactive.md']);
     expect(lang?.extensions).not.toContain('.md');
 
     const customEditor = pkg.contributes.customEditors.find((e) => e.viewType === 'rhemlet.editor');
     expect(customEditor).toBeDefined();
     expect(customEditor?.priority).toBe('option');
-    expect(customEditor?.selector).toEqual([{ filenamePattern: '*.rmd' }]);
+    expect(customEditor?.selector).toEqual([{ filenamePattern: '*.rmd' }, { filenamePattern: '*.reactive.md' }]);
 
     const restricted = pkg.capabilities.untrustedWorkspaces.restrictedConfigurations;
     expect(restricted).toHaveLength(5);
