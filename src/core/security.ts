@@ -343,3 +343,157 @@ export function resolveSafeAssetPath(
     sizeBytes: stat.size,
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Safe relative local link target resolver                            */
+/* ------------------------------------------------------------------ */
+
+export type SafeLinkRejectReason =
+  | 'empty'
+  | 'control-char'
+  | 'remote-url'
+  | 'backslash'
+  | 'absolute-path'
+  | 'drive-letter'
+  | 'invalid-encoding'
+  | 'not-found'
+  | 'not-a-file'
+  | 'outside-root';
+
+export type SafeLinkResult =
+  | {
+      readonly ok: true;
+      readonly realPath: string;
+      readonly fragment?: string;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: SafeLinkRejectReason;
+      readonly message: string;
+    };
+
+export interface ResolveSafeLinkOptions {
+  /** Base directory for resolving relative links (typically the document directory). */
+  readonly baseDir: string;
+  /** Allowed root directories; resolved paths and symlinks must stay within at least one root. */
+  readonly allowedRoots: readonly string[];
+}
+
+function rejectLink(reason: SafeLinkRejectReason, message: string): SafeLinkResult {
+  return { ok: false, reason, message };
+}
+
+/**
+ * Validate and resolve a relative local document link safely inside `allowedRoots`.
+ */
+export function resolveSafeLinkTarget(
+  rawHref: string,
+  options: ResolveSafeLinkOptions,
+): SafeLinkResult {
+  if (typeof rawHref !== 'string') {
+    return rejectLink('empty', 'Link target must be a non-empty string.');
+  }
+  const trimmed = rawHref.trim();
+  if (trimmed.length === 0) {
+    return rejectLink('empty', 'Link target must be a non-empty string.');
+  }
+  if (CONTROL_CHAR_RE.test(trimmed)) {
+    return rejectLink('control-char', 'Link target contains control characters.');
+  }
+  if (trimmed.includes('\\')) {
+    return rejectLink('backslash', 'Link target must use forward slashes only.');
+  }
+  if (DRIVE_LETTER_RE.test(trimmed)) {
+    return rejectLink('drive-letter', 'Drive letters are not allowed in relative links.');
+  }
+  if (trimmed.startsWith('//') || SCHEME_RE.test(trimmed.replace(/[\u0000- ]+/g, ''))) {
+    return rejectLink('remote-url', 'Remote or scheme-prefixed URLs are not resolved as local links.');
+  }
+
+  const hashIdx = trimmed.indexOf('#');
+  const beforeHash = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
+  const rawFragment = hashIdx >= 0 ? trimmed.slice(hashIdx + 1) : undefined;
+  const rawPath = beforeHash.split('?', 1)[0];
+
+  if (rawPath.length === 0) {
+    return rejectLink('empty', 'Link target path is empty.');
+  }
+  if (rawPath.startsWith('/') || path.isAbsolute(rawPath)) {
+    return rejectLink('absolute-path', 'Absolute local link paths are not allowed.');
+  }
+  if (rawPath.endsWith('/')) {
+    return rejectLink('not-a-file', 'Relative link target must refer to a file, not a directory.');
+  }
+
+  const decodedSegments: string[] = [];
+  for (const rawSegment of rawPath.split('/')) {
+    if (rawSegment === '') continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawSegment);
+    } catch {
+      return rejectLink('invalid-encoding', 'Relative link path contains malformed percent-encoding.');
+    }
+    if (CONTROL_CHAR_RE.test(decoded) || decoded.includes('/') || decoded.includes('\\')) {
+      return rejectLink('invalid-encoding', 'Relative link path contains invalid decoded characters.');
+    }
+    decodedSegments.push(decoded);
+  }
+
+  const lastSegment = decodedSegments[decodedSegments.length - 1];
+  if (!lastSegment || lastSegment === '.' || lastSegment === '..') {
+    return rejectLink('not-a-file', 'Relative link target must refer to a file.');
+  }
+
+  const realRoots: string[] = [];
+  for (const root of options.allowedRoots) {
+    try {
+      realRoots.push(fs.realpathSync(root));
+    } catch {
+      // Ignore non-existent roots.
+    }
+  }
+  if (realRoots.length === 0) {
+    return rejectLink('outside-root', 'No valid allowed root directory exists for link resolution.');
+  }
+
+  const candidate = path.resolve(options.baseDir, decodedSegments.join('/'));
+  let realPath: string;
+  try {
+    realPath = fs.realpathSync(candidate);
+  } catch {
+    return rejectLink('not-found', `Linked file not found: ${rawPath}`);
+  }
+
+  if (!realRoots.some((rootReal) => isWithinRoot(realPath, rootReal))) {
+    return rejectLink('outside-root', 'Resolved link target escapes the allowed workspace roots.');
+  }
+
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(realPath);
+  } catch {
+    return rejectLink('not-found', `Unable to inspect linked file: ${rawPath}`);
+  }
+  if (!stat.isFile()) {
+    return rejectLink('not-a-file', `Linked path is not a regular file: ${rawPath}`);
+  }
+
+  let fragment: string | undefined;
+  if (rawFragment && rawFragment.length > 0) {
+    try {
+      const decodedFragment = decodeURIComponent(rawFragment);
+      if (!CONTROL_CHAR_RE.test(decodedFragment)) {
+        fragment = decodedFragment;
+      }
+    } catch {
+      fragment = rawFragment;
+    }
+  }
+
+  return {
+    ok: true,
+    realPath,
+    ...(fragment ? { fragment } : {}),
+  };
+}

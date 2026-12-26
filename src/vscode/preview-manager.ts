@@ -20,7 +20,7 @@ import {
   type ResolvedCompilerBackend,
   type StateSnapshotMessage,
 } from '../core/protocol';
-import { buildWebviewCsp, createCspNonce } from '../core/security';
+import { buildWebviewCsp, createCspNonce, resolveSafeLinkTarget } from '../core/security';
 import { resolveWebviewAssetPaths } from '../export/asset-collector';
 import type { ProjectManager } from '../project/project-manager';
 import { readReactiveMdConfig, resolveWorkspaceRoot } from './config';
@@ -321,11 +321,20 @@ export class PreviewManager implements vscode.Disposable {
     return assetUris;
   }
 
+  private computeMaxParentDepth(entry: PreviewPanelEntry): number {
+    if (entry.documentUri.scheme !== 'file' || !entry.workspaceRoot) return 0;
+    const baseDir = path.dirname(entry.documentUri.fsPath);
+    const rel = path.relative(path.resolve(entry.workspaceRoot), path.resolve(baseDir));
+    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return 0;
+    return rel.split(/[\\/]+/).filter(Boolean).length;
+  }
+
   private postSnapshot(entry: PreviewPanelEntry, payload: PreviewRenderPayload): void {
     const cfg = readReactiveMdConfig(entry.documentUri);
     const effectiveRenderState: PreviewRenderState = payload.renderState;
     const isStale = effectiveRenderState === 'stale-previous';
     const assetUris = isStale ? {} : this.buildAssetUriMap(entry, payload.compiled);
+    const maxParentDepth = this.computeMaxParentDepth(entry);
     const reuseSource = payload.source.length > 100_000 && isCompiledLocalDocument(payload.compiled)
       && payload.compiled.source === payload.source;
 
@@ -342,6 +351,7 @@ export class PreviewManager implements vscode.Disposable {
       ...(payload.diagnostics ? { diagnostics: payload.diagnostics } : {}),
       ...(payload.backend ? { backend: payload.backend } : {}),
       ...(payload.timingMs === undefined ? {} : { timingMs: payload.timingMs }),
+      maxParentDepth,
       assetUris,
     };
 
@@ -503,6 +513,10 @@ export class PreviewManager implements vscode.Disposable {
         void this.revealInEditor(entry, message.range);
         break;
       }
+      case 'openRelativeLink': {
+        void this.openRelativeLink(entry, message.href);
+        break;
+      }
       case 'stateSnapshot': {
         const pending = entry.pendingStateRequests.get(message.requestId);
         if (!pending) return;
@@ -520,6 +534,54 @@ export class PreviewManager implements vscode.Disposable {
         );
         break;
       }
+    }
+  }
+
+  private async openRelativeLink(entry: PreviewPanelEntry, href: string): Promise<void> {
+    const baseDir =
+      entry.documentUri.scheme === 'file'
+        ? path.dirname(entry.documentUri.fsPath)
+        : entry.workspaceRoot;
+    if (!baseDir) {
+      this.outputChannel.appendLine(
+        `[open relative link rejected] ${entry.uriString}: no base directory for "${href}".`,
+      );
+      return;
+    }
+
+    const allowedRoots = entry.workspaceRoot ? [entry.workspaceRoot, baseDir] : [baseDir];
+    const resolved = resolveSafeLinkTarget(href, { baseDir, allowedRoots });
+    if (!resolved.ok) {
+      this.outputChannel.appendLine(
+        `[open relative link rejected] ${entry.uriString}: (${resolved.reason}) ${resolved.message}`,
+      );
+      if (resolved.reason === 'not-found') {
+        void vscode.window.showWarningMessage(resolved.message);
+      }
+      return;
+    }
+
+    const targetUri = vscode.Uri.file(resolved.realPath);
+    const lineMatch = resolved.fragment ? /^L(\d+)(?:-L?(\d+))?$/i.exec(resolved.fragment) : null;
+    try {
+      if (lineMatch) {
+        const startLine = Math.max(0, Number.parseInt(lineMatch[1], 10) - 1);
+        const endLine = lineMatch[2]
+          ? Math.max(startLine, Number.parseInt(lineMatch[2], 10) - 1)
+          : startLine;
+        const selection = new vscode.Range(
+          new vscode.Position(startLine, 0),
+          new vscode.Position(endLine, 0),
+        );
+        await vscode.commands.executeCommand('vscode.open', targetUri, { selection });
+      } else {
+        await vscode.commands.executeCommand('vscode.open', targetUri);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.outputChannel.appendLine(
+        `[open relative link error] ${entry.uriString} -> ${resolved.realPath}: ${message}`,
+      );
     }
   }
 

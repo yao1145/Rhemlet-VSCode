@@ -1659,4 +1659,90 @@ describe('VS Code extension host integration', () => {
       controller.dispose();
     }
   });
+
+  it('opens verified relative links from preview via vscode.open and rejects escaping links', async () => {
+    const guidesDir = path.join(tmpDir, 'docs', 'guides');
+    const refDir = path.join(tmpDir, 'docs', 'reference');
+    mkdirSync(guidesDir, { recursive: true });
+    mkdirSync(refDir, { recursive: true });
+
+    const enPath = path.join(guidesDir, 'local-guide-en.reactive.md');
+    const chPath = path.join(guidesDir, 'local-guide-ch.md');
+    const refPath = path.join(refDir, 'syntax.md');
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vscode-link-outside-'));
+    const outsidePath = path.join(outsideDir, 'secret.md');
+    writeFileSync(enPath, '**English** · [中文](local-guide-ch.md)\n');
+    writeFileSync(chPath, '# 中文\n');
+    writeFileSync(refPath, '# Syntax\n\nLine 3\n');
+    writeFileSync(outsidePath, '# Secret\n');
+
+    const openedCalls: Array<{ uri: string; options?: unknown }> = [];
+    mockState.commands.set('vscode.open', (...args: unknown[]) => {
+      const uri = args[0] as { fsPath: string };
+      openedCalls.push({ uri: uri.fsPath, options: args[1] });
+    });
+
+    try {
+      const doc = createMockDocument(
+        MockUri.file(enPath),
+        '**English** · [中文](local-guide-ch.md)\n',
+        'reactive-md',
+        1,
+      );
+      mockState.textDocuments = [doc];
+      mockState.activeTextEditor = createMockEditor(doc);
+      mockState.visibleTextEditors = [mockState.activeTextEditor];
+
+      await activate(makeExtensionContext(storageDir) as never);
+      await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+
+      const panel = mockState.createdPanels[mockState.createdPanels.length - 1];
+      expect(panel).toBeDefined();
+      panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
+
+      let snapshot: RenderSnapshotMessage | undefined;
+      await waitFor(() => {
+        snapshot = panel.webview.postedMessages.find(
+          (m): m is RenderSnapshotMessage =>
+            typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'renderSnapshot',
+        );
+        return snapshot !== undefined;
+      });
+      expect(snapshot?.maxParentDepth).toBe(2);
+
+      // 1. Same-directory relative link opens via vscode.open.
+      panel.webview.receiveMessage({
+        type: 'openRelativeLink',
+        doc: snapshot!.doc,
+        href: 'local-guide-ch.md',
+      });
+      await waitFor(() => openedCalls.length === 1);
+      expect(path.resolve(openedCalls[0].uri)).toBe(path.resolve(chPath));
+
+      // 2. Sibling workspace directory link with #L3 opens with selection range.
+      panel.webview.receiveMessage({
+        type: 'openRelativeLink',
+        doc: snapshot!.doc,
+        href: '../reference/syntax.md#L3',
+      });
+      await waitFor(() => openedCalls.length === 2);
+      expect(path.resolve(openedCalls[1].uri)).toBe(path.resolve(refPath));
+      expect(openedCalls[1].options).toMatchObject({
+        selection: { start: { line: 2, character: 0 }, end: { line: 2, character: 0 } },
+      });
+
+      // 3. Escaping link outside workspace root is rejected and never opened.
+      const relOutside = path.relative(guidesDir, outsidePath).replace(/\\/g, '/');
+      panel.webview.receiveMessage({
+        type: 'openRelativeLink',
+        doc: snapshot!.doc,
+        href: relOutside,
+      });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(openedCalls).toHaveLength(2);
+      expect(mockState.outputLines.some((l) => l.includes('outside-root'))).toBe(true);
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -350,6 +350,7 @@ export interface RenderSnapshotMessage {
   readonly diagnostics?: readonly unknown[];
   readonly backend?: ResolvedCompilerBackend;
   readonly timingMs?: number;
+  readonly maxParentDepth?: number;
 }
 
 export interface ApplyDocumentPatchMessage {
@@ -417,6 +418,12 @@ export interface SourceNavigateMessage {
   readonly range: SourceRange;
 }
 
+export interface OpenRelativeLinkMessage {
+  readonly type: 'openRelativeLink';
+  readonly doc: DocumentIdentity;
+  readonly href: string;
+}
+
 export interface WebviewErrorMessage {
   readonly type: 'error';
   readonly doc?: DocumentIdentity;
@@ -427,6 +434,7 @@ export type WebviewToHostMessage =
   | WebviewReadyMessage
   | StateSnapshotMessage
   | SourceNavigateMessage
+  | OpenRelativeLinkMessage
   | WebviewErrorMessage;
 
 export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMessage {
@@ -447,6 +455,7 @@ export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMe
         (value.diagnostics === undefined || Array.isArray(value.diagnostics)) &&
         (value.backend === undefined || value.backend === 'wasm' || value.backend === 'js') &&
         (value.timingMs === undefined || isFiniteNumber(value.timingMs)) &&
+        (value.maxParentDepth === undefined || isNonNegativeSafeInt(value.maxParentDepth)) &&
         'compiled' in value
       );
     case 'applyDocumentPatch':
@@ -489,6 +498,8 @@ export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMe
       );
     case 'sourceNavigate':
       return isDocumentIdentity(value.doc) && isSourceRange(value.range);
+    case 'openRelativeLink':
+      return isDocumentIdentity(value.doc) && isNonEmptyString(value.href);
     case 'error':
       return (value.doc === undefined || isDocumentIdentity(value.doc)) && isProtocolError(value.error);
     default:

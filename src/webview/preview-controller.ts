@@ -47,6 +47,7 @@ export interface PreviewState {
   readonly diagnostics: readonly PreviewDiagnosticItem[];
   readonly hostError: ProtocolError | null;
   readonly assetUris: Readonly<Record<string, string>>;
+  readonly maxParentDepth: number;
   readonly backend?: 'wasm' | 'js';
   readonly timingMs?: number;
   readonly runtimeGeneration: number;
@@ -57,13 +58,66 @@ export interface AssetResolvers {
   readonly imageResolver: LocalImageResolver;
 }
 
+export interface AssetResolverOptions {
+  /** Maximum upward `..` directory levels permitted for relative links (within workspace root). */
+  readonly maxParentDepth?: number;
+}
+
 const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
 const SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const DRIVE_LETTER_RE = /^[a-zA-Z]:/;
 const ALLOWED_RASTER_DATA_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i;
 const ALLOWED_REMOTE_IMAGE_SCHEME_RE = /^https?:/i;
-const ALLOWED_LINK_SCHEME_RE = /^(?:https?|mailto):/i;
+const ALLOWED_LINK_SCHEME_RE = /^(?:https?|mailto|tel):/i;
 const SVG_EXT_RE = /\.svgz?$/i;
+
+export function isAllowedLinkScheme(url: string): boolean {
+  return typeof url === 'string' && ALLOWED_LINK_SCHEME_RE.test(url.trim());
+}
+
+/**
+ * Validate a relative document link (e.g. `local-guide-ch.md`, `./guide.md`,
+ * `sub/doc.md#section`, or `../reference/doc.md` when within `maxParentDepth`).
+ */
+export function isSafeRelativeLink(rawUrl: string, maxParentDepth = 0): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (trimmed.length === 0 || CONTROL_CHAR_RE.test(trimmed)) return false;
+  if (trimmed.includes('\\') || DRIVE_LETTER_RE.test(trimmed)) return false;
+  if (trimmed.startsWith('//') || SCHEME_RE.test(trimmed.replace(/[\u0000- ]+/g, ''))) {
+    return false;
+  }
+  const pathPart = trimmed.split(/[?#]/, 1)[0];
+  if (pathPart.length === 0 || pathPart.startsWith('/') || pathPart.endsWith('/')) {
+    return false;
+  }
+
+  const safeMaxParentDepth =
+    Number.isSafeInteger(maxParentDepth) && maxParentDepth > 0 ? maxParentDepth : 0;
+  let depth = 0;
+  let lastSegment = '';
+  for (const rawSegment of pathPart.split('/')) {
+    if (rawSegment === '') continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawSegment);
+    } catch {
+      return false;
+    }
+    if (CONTROL_CHAR_RE.test(decoded) || decoded.includes('/') || decoded.includes('\\')) {
+      return false;
+    }
+    lastSegment = decoded;
+    if (decoded === '.') continue;
+    if (decoded === '..') {
+      depth -= 1;
+      if (depth < -safeMaxParentDepth) return false;
+    } else {
+      depth += 1;
+    }
+  }
+  return lastSegment.length > 0 && lastSegment !== '.' && lastSegment !== '..';
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -186,12 +240,21 @@ function lookupAssetUri(
 
 /**
  * Build `urlPolicy` and `imageResolver` for `<LocalDocumentView>` so mapped
- * relative images resolve to VS Code `asWebviewUri` strings while unauthorized
- * schemes, traversal paths, SVG files, and unmapped local paths are rejected.
+ * relative images resolve to VS Code `asWebviewUri` strings and safe relative
+ * document links remain navigable while unauthorized schemes, escaping
+ * traversal paths, SVG files, and unmapped local images are rejected.
  */
 export function createAssetResolvers(
   assetUris: Readonly<Record<string, string>>,
+  options?: AssetResolverOptions,
 ): AssetResolvers {
+  const maxParentDepth =
+    options?.maxParentDepth !== undefined &&
+    Number.isSafeInteger(options.maxParentDepth) &&
+    options.maxParentDepth > 0
+      ? options.maxParentDepth
+      : 0;
+
   const urlPolicy: LocalUrlPolicy = (url, kind) => {
     if (typeof url !== 'string' || url.length === 0 || CONTROL_CHAR_RE.test(url)) {
       return false;
@@ -199,7 +262,7 @@ export function createAssetResolvers(
     if (kind === 'link') {
       if (url.startsWith('#')) return true;
       if (ALLOWED_LINK_SCHEME_RE.test(url)) return true;
-      return false;
+      return isSafeRelativeLink(url, maxParentDepth);
     }
     // kind === 'image'
     if (ALLOWED_RASTER_DATA_RE.test(url)) return true;
@@ -243,6 +306,7 @@ function createInitialState(): PreviewState {
     diagnostics: [],
     hostError: null,
     assetUris: {},
+    maxParentDepth: 0,
     runtimeGeneration: 0,
   };
 }
@@ -296,6 +360,7 @@ export class PreviewController {
     renderState: 'normal' | 'recovered',
     diagnostics: readonly PreviewDiagnosticItem[],
     assetUris: Readonly<Record<string, string>>,
+    maxParentDepth: number,
   ): PreviewState {
     if (isSameSession && prev.runtime) {
       const update = updateLocalRuntime(prev.runtime, nextCompiled, { notify: false });
@@ -313,6 +378,7 @@ export class PreviewController {
           diagnostics,
           hostError: null,
           assetUris,
+          maxParentDepth,
           backend: message.backend,
           timingMs: message.timingMs,
           runtimeGeneration: prev.runtimeGeneration,
@@ -336,6 +402,7 @@ export class PreviewController {
       diagnostics,
       hostError: null,
       assetUris,
+      maxParentDepth,
       backend: message.backend,
       timingMs: message.timingMs,
       runtimeGeneration: prev.runtimeGeneration + 1,
@@ -366,6 +433,14 @@ export class PreviewController {
 
     const diagnostics = normalizePreviewDiagnostics(message.diagnostics);
     const assetUris = extractAssetUris(message);
+    const maxParentDepth =
+      typeof message.maxParentDepth === 'number' &&
+      Number.isSafeInteger(message.maxParentDepth) &&
+      message.maxParentDepth >= 0
+        ? message.maxParentDepth
+        : isSameSession
+          ? prev.maxParentDepth
+          : 0;
     let nextCompiled = isCompiledLocalDocument(message.compiled) ? message.compiled : null;
     if (nextCompiled && message.compiledSourceOmitted) {
       nextCompiled = { ...nextCompiled, source: message.source };
@@ -385,6 +460,7 @@ export class PreviewController {
           stale: true,
           diagnostics,
           hostError: null,
+          maxParentDepth,
           ...(message.backend !== undefined ? { backend: message.backend } : {}),
           ...(message.timingMs !== undefined ? { timingMs: message.timingMs } : {}),
         };
@@ -402,6 +478,7 @@ export class PreviewController {
           'recovered',
           diagnostics,
           assetUris,
+          maxParentDepth,
         );
       }
 
@@ -420,6 +497,7 @@ export class PreviewController {
         diagnostics,
         hostError: null,
         assetUris,
+        maxParentDepth,
         backend: message.backend,
         timingMs: message.timingMs,
         runtimeGeneration: prev.runtimeGeneration + (prev.runtime ? 1 : 0),
@@ -439,6 +517,7 @@ export class PreviewController {
           renderState: 'stale-previous',
           stale: true,
           diagnostics,
+          maxParentDepth,
           hostError: {
             code: 'preview.invalid-document',
             message: 'Received an invalid compiled ReactiveMD document snapshot.',
@@ -467,6 +546,7 @@ export class PreviewController {
           recoverable: true,
         },
         assetUris,
+        maxParentDepth,
         backend: message.backend,
         timingMs: message.timingMs,
         runtimeGeneration: prev.runtimeGeneration + (prev.runtime ? 1 : 0),
@@ -483,6 +563,7 @@ export class PreviewController {
       effectiveState,
       diagnostics,
       assetUris,
+      maxParentDepth,
     );
   }
 

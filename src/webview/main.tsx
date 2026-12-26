@@ -11,7 +11,7 @@ import { installWebviewModuleBridge } from './project-bridge';
 // Must run before React mounts or project host scripts initialize.
 installWebviewModuleBridge();
 
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LocalDocumentView, type LocalSourceTarget } from 'reactive-md/react';
 import {
@@ -23,6 +23,8 @@ import {
 import {
   PreviewController,
   createAssetResolvers,
+  isAllowedLinkScheme,
+  isSafeRelativeLink,
   revealSourceRange,
   type PreviewDiagnosticItem,
   type PreviewState,
@@ -193,8 +195,33 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
   }, [controller, postToHost]);
 
   const assetResolvers = useMemo(
-    () => createAssetResolvers(state.assetUris),
-    [state.assetUris],
+    () => createAssetResolvers(state.assetUris, { maxParentDepth: state.maxParentDepth }),
+    [state.assetUris, state.maxParentDepth],
+  );
+
+  const handleContentClick = useMemo(
+    () => (event: ReactMouseEvent<HTMLElement>) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest('a[href]');
+      if (!anchor) return;
+      const rawHref = anchor.getAttribute('href')?.trim();
+      if (!rawHref || rawHref.startsWith('#') || isAllowedLinkScheme(rawHref)) {
+        return;
+      }
+      event.preventDefault();
+      const current = controller.getState();
+      if (!current.doc || !isSafeRelativeLink(rawHref, current.maxParentDepth)) {
+        return;
+      }
+      postToHost({
+        type: 'openRelativeLink',
+        doc: current.doc,
+        href: rawHref,
+      });
+    },
+    [controller, postToHost],
   );
 
   const handleSourceNavigate = useMemo(
@@ -310,7 +337,7 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
       )}
 
       {hasRenderable && state.document && state.runtime && (
-        <main className="rmd-vscode-content" ref={contentRef}>
+        <main className="rmd-vscode-content" ref={contentRef} onClick={handleContentClick}>
           <LocalDocumentView
             key={state.runtimeGeneration}
             document={state.document}

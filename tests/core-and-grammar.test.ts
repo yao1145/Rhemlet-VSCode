@@ -37,6 +37,7 @@ import {
   detectRasterMime,
   isRestrictedConfigurationKey,
   resolveSafeAssetPath,
+  resolveSafeLinkTarget,
 } from '../src/core/security';
 import { mergeDiagnostics, normalizeDiagnostic } from '../src/core/diagnostics';
 
@@ -552,6 +553,164 @@ describe('core/security', () => {
       fs.rmSync(rootDir, { recursive: true, force: true });
       fs.rmSync(outsideDir, { recursive: true, force: true });
     }
+  });
+
+  it('resolves safe relative links inside allowed roots and blocks escapes, schemes, and directories', () => {
+    const rootDir = createTempDir('rmd-vscode-links-');
+    const outsideDir = createTempDir('rmd-vscode-links-outside-');
+    try {
+      const guidesDir = path.join(rootDir, 'docs', 'guides');
+      const refDir = path.join(rootDir, 'docs', 'reference');
+      fs.mkdirSync(guidesDir, { recursive: true });
+      fs.mkdirSync(refDir, { recursive: true });
+
+      const chGuide = path.join(guidesDir, 'local-guide-ch.md');
+      const spacedGuide = path.join(guidesDir, 'my guide.md');
+      const refDoc = path.join(refDir, 'syntax.md');
+      const outsideDoc = path.join(outsideDir, 'secret.md');
+      fs.writeFileSync(chGuide, '# 中文指南\n');
+      fs.writeFileSync(spacedGuide, '# Spaced\n');
+      fs.writeFileSync(refDoc, '# Syntax\n');
+      fs.writeFileSync(outsideDoc, '# Secret\n');
+
+      expect(
+        resolveSafeLinkTarget('local-guide-ch.md', {
+          baseDir: guidesDir,
+          allowedRoots: [rootDir, guidesDir],
+        }),
+      ).toEqual({ ok: true, realPath: fs.realpathSync(chGuide) });
+
+      expect(
+        resolveSafeLinkTarget('./local-guide-ch.md#intro', {
+          baseDir: guidesDir,
+          allowedRoots: [rootDir, guidesDir],
+        }),
+      ).toEqual({ ok: true, realPath: fs.realpathSync(chGuide), fragment: 'intro' });
+
+      expect(
+        resolveSafeLinkTarget('my%20guide.md?mode=read#L12', {
+          baseDir: guidesDir,
+          allowedRoots: [rootDir, guidesDir],
+        }),
+      ).toEqual({ ok: true, realPath: fs.realpathSync(spacedGuide), fragment: 'L12' });
+
+      // Sibling directory within workspace root is allowed.
+      expect(
+        resolveSafeLinkTarget('../reference/syntax.md#45-macros', {
+          baseDir: guidesDir,
+          allowedRoots: [rootDir, guidesDir],
+        }),
+      ).toEqual({ ok: true, realPath: fs.realpathSync(refDoc), fragment: '45-macros' });
+
+      // Without workspace root, parent traversal escapes baseDir and is blocked.
+      expect(
+        resolveSafeLinkTarget('../reference/syntax.md', {
+          baseDir: guidesDir,
+          allowedRoots: [guidesDir],
+        }),
+      ).toMatchObject({ ok: false, reason: 'outside-root' });
+
+      // Escaping workspace root via ../ is blocked.
+      const relOutside = path.relative(guidesDir, outsideDoc).replace(/\\/g, '/');
+      expect(
+        resolveSafeLinkTarget(relOutside, {
+          baseDir: guidesDir,
+          allowedRoots: [rootDir, guidesDir],
+        }),
+      ).toMatchObject({ ok: false, reason: 'outside-root' });
+
+      // Symlink escaping allowed root is blocked.
+      const escapeLink = path.join(guidesDir, 'escape.md');
+      let symlinkCreated = false;
+      try {
+        fs.symlinkSync(outsideDoc, escapeLink);
+        symlinkCreated = true;
+      } catch {
+        symlinkCreated = false;
+      }
+      if (symlinkCreated) {
+        expect(
+          resolveSafeLinkTarget('escape.md', {
+            baseDir: guidesDir,
+            allowedRoots: [rootDir, guidesDir],
+          }),
+        ).toMatchObject({ ok: false, reason: 'outside-root' });
+      }
+
+      const rejected: Array<[string, string]> = [
+        ['', 'empty'],
+        ['#heading-only', 'empty'],
+        ['javascript:alert(1)', 'remote-url'],
+        ['https://example.com', 'remote-url'],
+        ['file:///etc/passwd', 'remote-url'],
+        ['//evil.com/a.md', 'remote-url'],
+        ['/etc/passwd', 'absolute-path'],
+        ['C:/Windows/win.ini', 'drive-letter'],
+        ['sub\\doc.md', 'backslash'],
+        ['local-guide-ch.md\u0000', 'control-char'],
+        ['%E0%A4%A.md', 'invalid-encoding'],
+        ['..%2fsecret.md', 'invalid-encoding'],
+        ['./', 'not-a-file'],
+        ['..', 'not-a-file'],
+        ['missing.md', 'not-found'],
+      ];
+      for (const [href, expectedReason] of rejected) {
+        const res = resolveSafeLinkTarget(href, {
+          baseDir: guidesDir,
+          allowedRoots: [rootDir, guidesDir],
+        });
+        expect(res.ok, `Expected "${href}" to be rejected`).toBe(false);
+        if (!res.ok) {
+          expect(res.reason).toBe(expectedReason);
+        }
+      }
+    } finally {
+      fs.rmSync(rootDir, { recursive: true, force: true });
+      fs.rmSync(outsideDir, { recursive: true, force: true });
+    }
+  });
+
+  it('validates openRelativeLink and maxParentDepth protocol messages', () => {
+    const doc: DocumentIdentity = {
+      uri: 'file:///ws/docs/guides/local-guide-en.reactive.md',
+      openInstanceId: 'inst-1',
+      revision: 3,
+      configKey: 'default',
+    };
+    expect(
+      isWebviewToHostMessage({ type: 'openRelativeLink', doc, href: 'local-guide-ch.md' }),
+    ).toBe(true);
+    expect(
+      isWebviewToHostMessage({ type: 'openRelativeLink', doc, href: '' }),
+    ).toBe(false);
+    expect(
+      validateWebviewMessageForIdentity(
+        { type: 'openRelativeLink', doc, href: 'local-guide-ch.md' },
+        doc,
+      ).ok,
+    ).toBe(true);
+    expect(
+      isHostToWebviewMessage({
+        type: 'renderSnapshot',
+        doc,
+        compiled: null,
+        source: '',
+        colorScheme: 'light',
+        locale: 'en',
+        maxParentDepth: 2,
+      }),
+    ).toBe(true);
+    expect(
+      isHostToWebviewMessage({
+        type: 'renderSnapshot',
+        doc,
+        compiled: null,
+        source: '',
+        colorScheme: 'light',
+        locale: 'en',
+        maxParentDepth: -1,
+      }),
+    ).toBe(false);
   });
 });
 

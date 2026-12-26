@@ -8,6 +8,7 @@ import {
   PreviewController,
   createAssetResolvers,
   findBestSourceElement,
+  isSafeRelativeLink,
 } from '../src/webview/preview-controller';
 import {
   REQUIRED_WEBVIEW_MODULE_KEYS,
@@ -367,9 +368,62 @@ describe('createAssetResolvers', () => {
     expect(resolvers.imageResolver('./unmapped.png')).toBeNull();
     expect(resolvers.imageResolver('../secret.png')).toBeNull();
 
-    // Standard safe links remain allowed.
+    // Standard safe links and same-directory relative links remain allowed.
     expect(resolvers.urlPolicy('https://example.com', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('mailto:user@example.com', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('tel:+1234567890', 'link')).toBe(true);
     expect(resolvers.urlPolicy('#section-1', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('local-guide-ch.md', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('./local-guide-ch.md#intro', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('sub/guide.md', 'link')).toBe(true);
+    expect(resolvers.urlPolicy('my%20guide.md', 'link')).toBe(true);
+
+    // Unsafe or escaping links are rejected when maxParentDepth defaults to 0.
+    expect(resolvers.urlPolicy('../outside.md', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('%2e%2e/outside.md', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('file:///etc/passwd', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('command:workbench.action.terminal.new', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('vscode://file/etc/passwd', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('/etc/passwd', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('//evil.com/phish', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('C:/Windows/win.ini', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('sub\\guide.md', 'link')).toBe(false);
+    expect(resolvers.urlPolicy('./', 'link')).toBe(false);
+
+    // Workspace-bounded parent traversal is permitted up to maxParentDepth.
+    const workspaceResolvers = createAssetResolvers({}, { maxParentDepth: 2 });
+    expect(
+      workspaceResolvers.urlPolicy('../reference/local-interaction-syntax-en.md#45', 'link'),
+    ).toBe(true);
+    expect(workspaceResolvers.urlPolicy('../../README.md', 'link')).toBe(true);
+    expect(workspaceResolvers.urlPolicy('../../../outside.md', 'link')).toBe(false);
+    expect(isSafeRelativeLink('local-guide-ch.md')).toBe(true);
+  });
+
+  it('renders same-directory relative links as navigable anchors instead of rejected spans', () => {
+    const source = '**English** · [中文](local-guide-ch.md)';
+    const compiled = compileLocal(source);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const runtime = createLocalRuntime(compiled.document);
+    try {
+      const resolvers = createAssetResolvers({});
+      const result = renderLocalStaticDocument({
+        document: compiled.document,
+        runtime,
+        locale: 'zh',
+        urlPolicy: resolvers.urlPolicy,
+        imageResolver: resolvers.imageResolver,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+
+      expect(result.markup).toContain('href="local-guide-ch.md"');
+      expect(result.markup).not.toContain('md-link-rejected');
+    } finally {
+      runtime.dispose();
+    }
   });
 });
 
