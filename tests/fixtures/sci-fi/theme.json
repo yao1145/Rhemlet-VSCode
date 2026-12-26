@@ -1,5 +1,6 @@
 {
-  "id": "rhemlet-test/theme-sci-fi",
+  "id": "rhemlet/theme-sci-fi",
   "name": "sci-fi",
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "fonts": { "display": "Bahnschrift", "telemetry": "Consolas" }
 }

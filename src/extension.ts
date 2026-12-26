@@ -232,7 +232,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (folder) setupWatchersForFolder(state, folder);
     },
   };
-  registerCommands(commandDeps);
+  await registerCommands(commandDeps);
   registerRhemletCustomEditor(commandDeps);
 
   context.subscriptions.push(

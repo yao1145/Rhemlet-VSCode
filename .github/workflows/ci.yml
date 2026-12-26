@@ -34,7 +34,7 @@ jobs:
           test -d node_modules/@rhemlet/engine/examples/p4-discount-selector/src
           test -f node_modules/@rhemlet/engine/examples/local/structured-samples.rmd
           test -f tests/fixtures/sci-fi/theme.json
-          test -f tests/fixtures/sci-fi/theme.css
+          test -f node_modules/@rhemlet/engine/examples/sci-fi-theme/src/sci-fi.css
           mkdir -p "$PARENT_DIR/artifacts"
 
       - name: Install Playwright Chromium and system dependencies

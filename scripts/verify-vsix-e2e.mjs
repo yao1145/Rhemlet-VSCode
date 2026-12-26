@@ -11,6 +11,7 @@
  *   node scripts/verify-vsix-e2e.mjs [path-to.vsix]
  */
 
+import { materializeSciFiTheme, sciFiSource } from './sci-fi-fixture.mjs';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
@@ -63,9 +64,6 @@ function resolveEngineExamplePath(...segments) {
 }
 
 const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
-const SCIFI_THEME_DIR = process.env.RHEMLET_TEST_THEME_DIR
-  ? path.resolve(process.env.RHEMLET_TEST_THEME_DIR)
-  : path.join(REPO_ROOT, 'tests', 'fixtures', 'sci-fi');
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CD_HEADER_SIGNATURE = 0x02014b50;
@@ -969,6 +967,7 @@ function createMockVscode() {
     },
     extensions: { getExtension() { return undefined; } },
     commands: {
+      async getCommands() { return [...state.commands.keys()]; },
       registerCommand(id, handler) {
         state.commands.set(id, handler);
         return { dispose() {} };
@@ -1044,7 +1043,7 @@ function populateTrustedProjectFixture(projectDir) {
     'utf8',
   );
 
-  cpSync(SCIFI_THEME_DIR, themeDir, { recursive: true });
+  materializeSciFiTheme(themeDir);
 
   writeFileSync(
     path.join(projectDir, 'package.json'),
@@ -1447,7 +1446,7 @@ async function main() {
           return {
             restoredDiscountHistory: true,
             discountFixtureDir: DISCOUNT_FIXTURE_DIR,
-            scifiThemeDir: SCIFI_THEME_DIR,
+            scifiThemeDir: sciFiSource,
             initialHostConfigKey,
             refreshedHostConfigKey: refreshedSnap.doc.hostConfigKey,
             remainingDiagnostics: (mock.state.diagnosticsMap.get(docUriKey) ?? []).length,

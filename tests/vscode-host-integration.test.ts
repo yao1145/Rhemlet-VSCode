@@ -701,6 +701,7 @@ vi.mock('vscode', () => ({
     },
   },
   commands: {
+    async getCommands() { return [...mock.state.commands.keys()]; },
     registerCommand(id: string, handler: (...args: unknown[]) => unknown) {
       mock.state.commands.set(id, handler);
       return { dispose() {} };
@@ -1164,6 +1165,14 @@ describe('VS Code extension host integration', () => {
     }
     await mockState.commands.get('reactiveMd.showRuntimeInfo')?.();
     expect(mockState.outputLines).toContain('=== Rhemlet Runtime Info ===');
+  });
+
+  it('preserves an existing legacy command owned by a different extension', async () => {
+    const other = () => 'other';
+    mockState.commands.set('reactiveMd.openPreview', other);
+    await activate(makeExtensionContext(storageDir) as never);
+    expect(mockState.commands.get('reactiveMd.openPreview')).toBe(other);
+    expect(mockState.commands.get('rhemlet.openPreview')).not.toBe(other);
   });
 
   it('leaves command ownership to the original extension if enabled', async () => {

@@ -144,7 +144,10 @@ export function readRhemletConfig(resource?: vscode.Uri): RhemletConfig {
   const cfg = vscode.workspace.getConfiguration('rhemlet', resource);
   const legacy = vscode.workspace.getConfiguration('reactiveMd', resource);
   const getPreference = <T>(key: string, fallback: T): T => {
-    if (!hasUserValue<T>(cfg, key) && hasUserValue<T>(legacy, key)) return legacy.get<T>(key, fallback);
+    // Editing and cursor motion both read settings. Most workspaces have no
+    // legacy keys: avoid inspecting VS Code's configuration layers on that path.
+    const old = legacy.get<T>(key);
+    if (old !== undefined && !hasUserValue<T>(cfg, key) && hasUserValue<T>(legacy, key)) return old;
     return cfg.get<T>(key, fallback);
   };
   const isTrusted = vscode.workspace.isTrusted === true;

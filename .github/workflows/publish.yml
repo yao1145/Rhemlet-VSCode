@@ -6,7 +6,7 @@ name: Publish VS Code extension
 #   - Marketplace Trusted Publishing policy on publisher `rhemlet` for owner
 #     `yao1145`, repository `Rhemlet-VSCode`, workflow `publish.yml`, and
 #     environment `production`.
-# Dispatch on the version tag ref (`gh workflow run publish.yml --ref v0.1.0`) so
+# Dispatch on the Rhemlet tag (`gh workflow run publish.yml --ref v-rhemlet-0.1.0`) so
 # the `production` tag policy, OIDC subject (`environment:production`), and
 # Marketplace policy all match. Uses `@vscode/vsce` >= 4.0.0 (`--oidc`); never
 # passes a version argument to `vsce`, so vsce never edits package.json or commits.
@@ -64,15 +64,9 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          tag="v$version"
-          node scripts/check-release-identity.mjs "$version"
+          tag=$(node scripts/check-release-identity.mjs --tag-for-ref "$GITHUB_REF")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-
-          if [ "${GITHUB_REF}" != "refs/tags/${tag}" ]; then
-            echo "::error::publish.yml must run on tag ref 'refs/tags/${tag}' (got '${GITHUB_REF}') so the production environment tag rule and OIDC environment match. Push tag ${tag} and dispatch with --ref ${tag}."
-            exit 1
-          fi
 
           if [ -n "$(git status --porcelain)" ]; then
             echo "::error::Working tree must be clean before building:"
@@ -110,7 +104,7 @@ jobs:
           test -d node_modules/@rhemlet/engine/examples/p4-discount-selector/src
           test -f node_modules/@rhemlet/engine/examples/local/structured-samples.rmd
           test -f tests/fixtures/sci-fi/theme.json
-          test -f tests/fixtures/sci-fi/theme.css
+          test -f node_modules/@rhemlet/engine/examples/sci-fi-theme/src/sci-fi.css
           mkdir -p "$PARENT_DIR/artifacts"
 
       - name: Install Playwright Chromium and system dependencies

@@ -124,6 +124,8 @@
 npm install -D vite@^8 @rhemlet/engine@0.12.2 react@^19 react-dom@^19
 ```
 
+验证发布候选时，可用同一版本的本地引擎 tarball 代替 `@rhemlet/engine@0.12.2`。将插件源码中的 `reactive-md/…` 导入改为 `@rhemlet/engine/…`，再重新构建项目扩展。
+
 ## 从源码构建
 
 需要 Node.js `>=22.12.0`（CI 使用 Node 24）和 npm。
@@ -146,7 +148,9 @@ npx --yes playwright@1.64.1 install chromium
 node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
 ```
 
-`verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本直接从已安装的 `@rhemlet/engine` 包读取引擎示例（若缺失则回退到同级 `Rhemlet` 或旧名 `ReactiveMD` 目录），使用仓内的 `tests/fixtures/sci-fi` 验证主题目录发现，测试报告写入 `../artifacts/vsix-e2e-report.json`。如需验证真实 Market 主题，可将 `RHEMLET_TEST_THEME_DIR` 设为该仓库 `theme/sci-fi` 目录的绝对路径。
+发布 Rhemlet 扩展使用 `v-rhemlet-<版本号>` 标签（如 `v-rhemlet-0.1.0`），手动运行发布工作流时应选择该标签。原 `v0.1.0` 指向 ReactiveMD 扩展及其旧工作流，请勿移动或复用。新标签仍符合 production 环境的 `v*` 规则。
+
+`verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本直接从已安装的 `@rhemlet/engine` 包读取引擎示例（若缺失则回退到同级 `Rhemlet` 或旧名 `ReactiveMD` 目录），使用同一引擎包附带的三份完整 SCI-FI 样式验证主题目录发现，测试报告写入 `../artifacts/vsix-e2e-report.json`。如需验证真实 Market 主题，可将 `RHEMLET_TEST_THEME_DIR` 设为该仓库 `theme/sci-fi` 目录的绝对路径。
 
 ## 已知限制
 

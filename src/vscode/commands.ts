@@ -893,7 +893,7 @@ async function runShowRuntimeInfo(deps: CommandDependencies): Promise<void> {
   deps.outputChannel.show(true);
 }
 
-export function registerCommands(deps: CommandDependencies): void {
+export async function registerCommands(deps: CommandDependencies): Promise<void> {
   const handlers: Record<string, () => unknown> = {
     openPreviewToSide: () => runOpenPreview(deps, vscode.ViewColumn.Beside),
     openPreview: () => runOpenPreview(deps, vscode.ViewColumn.Active),
@@ -908,11 +908,14 @@ export function registerCommands(deps: CommandDependencies): void {
   };
   // The new extension has a separate Marketplace identity. Leave the old
   // command namespace to its original extension if it is enabled alongside us.
-  const provideAliases = !vscode.extensions.getExtension('reactivemd.reactive-md-vscode');
+  const reserved = vscode.extensions.getExtension('reactivemd.reactive-md-vscode')
+    ? undefined
+    : new Set(await vscode.commands.getCommands(true));
   for (const [name, handler] of Object.entries(handlers)) {
     deps.context.subscriptions.push(vscode.commands.registerCommand(`rhemlet.${name}`, handler));
-    if (provideAliases) {
-      deps.context.subscriptions.push(vscode.commands.registerCommand(`reactiveMd.${name}`, handler));
+    const oldCommand = `reactiveMd.${name}`;
+    if (reserved && !reserved.has(oldCommand)) {
+      deps.context.subscriptions.push(vscode.commands.registerCommand(oldCommand, handler));
     }
   }
 }

@@ -124,6 +124,8 @@ Project extensions build a preview and an offline bundle, including for theme-on
 npm install -D vite@^8 @rhemlet/engine@0.12.2 react@^19 react-dom@^19
 ```
 
+For a pre-release build, use the matching local engine tarball in place of `@rhemlet/engine@0.12.2`. Update plugin source imports from `reactive-md/…` to `@rhemlet/engine/…` and rebuild the project extensions.
+
 ## Building from Source
 
 Requires Node.js `>=22.12.0` (CI uses Node 24) and npm.
@@ -146,7 +148,9 @@ npx --yes playwright@1.64.1 install chromium
 node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
 ```
 
-`verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), tests directory theme discovery with the in-repo `tests/fixtures/sci-fi` fixture, and writes `../artifacts/vsix-e2e-report.json`. To test a real Market checkout, set `RHEMLET_TEST_THEME_DIR` to the absolute path of its `theme/sci-fi` directory.
+Release tags for this extension use `v-rhemlet-<version>` (for example, `v-rhemlet-0.1.0`). Select that tag when dispatching the publish workflow. The original `v0.1.0` tag points to the ReactiveMD extension and its old workflow; leave it in place. The new tags still match the production environment’s `v*` rule.
+
+`verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), tests directory theme discovery using all three SCI-FI stylesheets shipped with that same engine, and writes `../artifacts/vsix-e2e-report.json`. To test a real Market checkout, set `RHEMLET_TEST_THEME_DIR` to the absolute path of its `theme/sci-fi` directory.
 
 ## Known Limitations
 

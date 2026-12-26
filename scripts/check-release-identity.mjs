@@ -11,6 +11,15 @@ export function checkReleaseIdentity(pkg, expectedVersion) {
   }
 }
 
+export function checkReleaseRef(pkg, ref) {
+  checkReleaseIdentity(pkg, pkg?.version);
+  const tag = `v-rhemlet-${pkg.version}`;
+  if (ref !== `refs/tags/${tag}`) {
+    throw new Error(`Publish Rhemlet from refs/tags/${tag}, not ${ref}. Plain v<version> tags belong to the original extension.`);
+  }
+  return tag;
+}
+
 // vsce emits one Identity element. Its publisher/id/version are the identity
 // VS Code installs, independent of the archive's filename and package.json.
 export function checkVsixIdentity(xml, expectedVersion) {
@@ -23,5 +32,6 @@ export function checkVsixIdentity(xml, expectedVersion) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  checkReleaseIdentity(pkg, process.argv[2]);
+  if (process.argv[2] === '--tag-for-ref') console.log(checkReleaseRef(pkg, process.argv[3]));
+  else checkReleaseIdentity(pkg, process.argv[2]);
 }

@@ -1,3 +1,4 @@
+import { materializeSciFiTheme } from '../scripts/sci-fi-fixture.mjs';
 import * as fs from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
@@ -36,9 +37,6 @@ import { createWorkerMessageHandler } from '../src/worker/analysis-worker';
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 const STRUCTURED_SAMPLES_PATH = resolveEngineExamplePath('local', 'structured-samples.rmd');
 const DISCOUNT_FIXTURE_DIR = resolveEngineExamplePath('p4-discount-selector');
-const SCIFI_THEME_DIR = process.env.RHEMLET_TEST_THEME_DIR
-  ? path.resolve(process.env.RHEMLET_TEST_THEME_DIR)
-  : path.join(WORKSPACE_ROOT, 'tests', 'fixtures', 'sci-fi');
 
 // Minimal valid 1x1 transparent PNG.
 const TINY_PNG_BYTES = Buffer.from(
@@ -89,7 +87,7 @@ async function populateDiscountAndSciFiWorkspace(root: string): Promise<void> {
   );
 
   // A standalone fixture by default; callers can opt into a Market checkout.
-  await cp(SCIFI_THEME_DIR, themeDir, { recursive: true });
+  materializeSciFiTheme(themeDir);
 }
 
 describe('HTML exporter (interactive & static)', () => {
