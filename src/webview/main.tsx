@@ -1,7 +1,7 @@
 /**
- * ReactiveMD VS Code preview Webview entrypoint.
+ * Rhemlet VS Code preview Webview entrypoint.
  *
- * Registers the shared React/ReactiveMD module bridge before mounting so any
+ * Registers the shared React/Rhemlet module bridge before mounting so any
  * V-Project `webviewBundle` script loaded via `<script nonce>` reuses the exact
  * same module instances.
  */
@@ -13,7 +13,7 @@ installWebviewModuleBridge();
 
 import { StrictMode, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { LocalDocumentView, type LocalSourceTarget } from 'reactive-md/react';
+import { LocalDocumentView, type LocalSourceTarget } from '@rhemlet/engine/react';
 import {
   isHostToWebviewMessage,
   sameDocumentSession,
@@ -66,27 +66,27 @@ function DiagnosticList({
 }) {
   if (diagnostics.length === 0) return null;
   return (
-    <ul className="rmd-vscode-diagnostics" role="list">
+    <ul className="rhm-vscode-diagnostics" role="list">
       {diagnostics.map((item, idx) => {
         const clickable = Boolean(item.range && doc);
         return (
           <li
             key={`${item.code}-${idx}-${item.range?.start ?? 'none'}`}
-            className={`rmd-vscode-diagnostic rmd-vscode-diagnostic--${item.severity}`}
+            className={`rhm-vscode-diagnostic rhm-vscode-diagnostic--${item.severity}`}
           >
             {clickable ? (
               <button
                 type="button"
-                className="rmd-vscode-diagnostic-button"
+                className="rhm-vscode-diagnostic-button"
                 onClick={() => onNavigate(item)}
               >
-                <span className="rmd-vscode-diagnostic-code">{item.code}</span>
-                <span className="rmd-vscode-diagnostic-message">{item.message}</span>
+                <span className="rhm-vscode-diagnostic-code">{item.code}</span>
+                <span className="rhm-vscode-diagnostic-message">{item.message}</span>
               </button>
             ) : (
-              <div className="rmd-vscode-diagnostic-static">
-                <span className="rmd-vscode-diagnostic-code">{item.code}</span>
-                <span className="rmd-vscode-diagnostic-message">{item.message}</span>
+              <div className="rhm-vscode-diagnostic-static">
+                <span className="rhm-vscode-diagnostic-code">{item.code}</span>
+                <span className="rhm-vscode-diagnostic-message">{item.message}</span>
               </div>
             )}
           </li>
@@ -255,15 +255,15 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
 
   return (
     <div
-      className="rmd-vscode-root"
-      data-rmd-color-scheme={state.colorScheme}
-      data-rmd-render-state={state.renderState}
+      className="rhm-vscode-root"
+      data-rhm-color-scheme={state.colorScheme}
+      data-rhm-render-state={state.renderState}
     >
       {(showStaleBanner || showRecoveredBanner || showHostNotice) && (
-        <aside className="rmd-vscode-banner-stack" aria-live="polite">
+        <aside className="rhm-vscode-banner-stack" aria-live="polite">
           {showRecoveredBanner && (
-            <div className="rmd-vscode-banner rmd-vscode-banner--recovered" role="status">
-              <div className="rmd-vscode-banner-title">
+            <div className="rhm-vscode-banner rhm-vscode-banner--recovered" role="status">
+              <div className="rhm-vscode-banner-title">
                 {state.locale === 'zh'
                   ? '恢复预览 — 源文件包含错误'
                   : 'Recovered preview — source contains errors'}
@@ -276,8 +276,8 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
             </div>
           )}
           {showStaleBanner && (
-            <div className="rmd-vscode-banner rmd-vscode-banner--stale" role="status">
-              <div className="rmd-vscode-banner-title">
+            <div className="rhm-vscode-banner rhm-vscode-banner--stale" role="status">
+              <div className="rhm-vscode-banner-title">
                 {state.locale === 'zh'
                   ? '正在显示上次有效预览 — 源文件包含错误'
                   : 'Showing last valid preview — source contains errors'}
@@ -290,7 +290,7 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
             </div>
           )}
           {showHostNotice && (
-            <div className="rmd-vscode-banner rmd-vscode-banner--notice" role="status">
+            <div className="rhm-vscode-banner rhm-vscode-banner--notice" role="status">
               {projectScriptNotice}
             </div>
           )}
@@ -298,11 +298,11 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
       )}
 
       {state.hostError && !hasRenderable && (
-        <main className="rmd-vscode-state-card rmd-vscode-state-card--error" role="alert">
-          <h2 className="rmd-vscode-state-title">
+        <main className="rhm-vscode-state-card rhm-vscode-state-card--error" role="alert">
+          <h2 className="rhm-vscode-state-title">
             {state.locale === 'zh' ? '预览加载失败' : 'Preview unavailable'}
           </h2>
-          <p className="rmd-vscode-state-message">{state.hostError.message}</p>
+          <p className="rhm-vscode-state-message">{state.hostError.message}</p>
           <DiagnosticList
             diagnostics={state.diagnostics}
             doc={state.doc}
@@ -312,18 +312,18 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
       )}
 
       {!hasRenderable && !state.hostError && state.doc === null && (
-        <main className="rmd-vscode-state-card rmd-vscode-state-card--loading" role="status">
-          <div className="rmd-vscode-loading-spinner" aria-hidden="true" />
-          <p className="rmd-vscode-state-message">Loading ReactiveMD preview...</p>
+        <main className="rhm-vscode-state-card rhm-vscode-state-card--loading" role="status">
+          <div className="rhm-vscode-loading-spinner" aria-hidden="true" />
+          <p className="rhm-vscode-state-message">Loading Rhemlet preview...</p>
         </main>
       )}
 
       {!hasRenderable && !state.hostError && state.doc !== null && (
-        <main className="rmd-vscode-state-card rmd-vscode-state-card--error" role="alert">
-          <h2 className="rmd-vscode-state-title">
+        <main className="rhm-vscode-state-card rhm-vscode-state-card--error" role="alert">
+          <h2 className="rhm-vscode-state-title">
             {state.locale === 'zh' ? '无法编译文档' : 'Unable to compile document'}
           </h2>
-          <p className="rmd-vscode-state-message">
+          <p className="rhm-vscode-state-message">
             {state.locale === 'zh'
               ? '请修复以下诊断问题以显示预览。'
               : 'Fix the diagnostics below to render the preview.'}
@@ -337,7 +337,7 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
       )}
 
       {hasRenderable && state.document && state.runtime && (
-        <main className="rmd-vscode-content" ref={contentRef} onClick={handleContentClick}>
+        <main className="rhm-vscode-content" ref={contentRef} onClick={handleContentClick}>
           <LocalDocumentView
             key={state.runtimeGeneration}
             document={state.document}

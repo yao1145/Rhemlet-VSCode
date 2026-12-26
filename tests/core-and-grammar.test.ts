@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { compileLocal } from 'reactive-md';
+import { compileLocal } from '@rhemlet/engine';
 import {
   buildLineIndex,
   clampOffset,
@@ -127,7 +127,7 @@ describe('core/position', () => {
 
 describe('core/protocol', () => {
   const docA: DocumentIdentity = {
-    uri: 'file:///workspace/demo.reactive.md',
+    uri: 'file:///workspace/demo.rmd',
     openInstanceId: 'inst-1',
     revision: 3,
     configKey: 'preset=default;locale=en',
@@ -310,10 +310,10 @@ describe('core/protocol', () => {
 
   it('checks document session identity and rejects spoofed, cross-document, and stale messages', () => {
     const newerDoc: DocumentIdentity = { ...docA, revision: 4 };
-    const otherUri: DocumentIdentity = { ...docA, uri: 'file:///workspace/other.reactive.md' };
+    const otherUri: DocumentIdentity = { ...docA, uri: 'file:///workspace/other.rmd' };
     const otherInstance: DocumentIdentity = { ...docA, openInstanceId: 'inst-2' };
     const otherConfig: DocumentIdentity = { ...docA, configKey: 'preset=minimal;locale=zh' };
-    const otherHostConfig: DocumentIdentity = { ...docA, hostConfigKey: 'rmd-custom-host' };
+    const otherHostConfig: DocumentIdentity = { ...docA, hostConfigKey: 'rhm-custom-host' };
 
     expect(sameDocumentSession(docA, newerDoc)).toBe(true);
     expect(sameDocumentSession(docA, { ...docA, hostConfigKey: '' })).toBe(true);
@@ -396,7 +396,7 @@ describe('core/security', () => {
     for (const key of RESTRICTED_CONFIGURATION_KEYS) {
       expect(isRestrictedConfigurationKey(key)).toBe(true);
     }
-    expect(isRestrictedConfigurationKey('reactiveMd.preview.colorScheme')).toBe(false);
+    expect(isRestrictedConfigurationKey('rhemlet.preview.colorScheme')).toBe(false);
 
     expect(canUseProjectExtensions(false)).toBe(false);
     expect(canUseProjectExtensions(true)).toBe(true);
@@ -418,8 +418,8 @@ describe('core/security', () => {
   });
 
   it('resolves safe raster assets and blocks traversal, SVGs, symlinks, and budget overflows', () => {
-    const rootDir = createTempDir('rmd-vscode-assets-');
-    const outsideDir = createTempDir('rmd-vscode-outside-');
+    const rootDir = createTempDir('rhm-vscode-assets-');
+    const outsideDir = createTempDir('rhm-vscode-outside-');
     try {
       const assetsDir = path.join(rootDir, 'assets');
       fs.mkdirSync(assetsDir, { recursive: true });
@@ -556,8 +556,8 @@ describe('core/security', () => {
   });
 
   it('resolves safe relative links inside allowed roots and blocks escapes, schemes, and directories', () => {
-    const rootDir = createTempDir('rmd-vscode-links-');
-    const outsideDir = createTempDir('rmd-vscode-links-outside-');
+    const rootDir = createTempDir('rhm-vscode-links-');
+    const outsideDir = createTempDir('rhm-vscode-links-outside-');
     try {
       const guidesDir = path.join(rootDir, 'docs', 'guides');
       const refDir = path.join(rootDir, 'docs', 'reference');
@@ -672,7 +672,7 @@ describe('core/security', () => {
 
   it('validates openRelativeLink and maxParentDepth protocol messages', () => {
     const doc: DocumentIdentity = {
-      uri: 'file:///ws/docs/guides/local-guide-en.reactive.md',
+      uri: 'file:///ws/docs/guides/local-guide-en.rmd',
       openInstanceId: 'inst-1',
       revision: 3,
       configKey: 'default',
@@ -793,7 +793,7 @@ describe('core/diagnostics', () => {
 });
 
 describe('manifest, TextMate grammar, and example documents', () => {
-  it('associates only .reactive.md and lists all 5 restricted config keys', () => {
+  it('associates only .rmd and lists all 5 restricted config keys', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       capabilities: { untrustedWorkspaces: { restrictedConfigurations: string[] } };
       contributes: {
@@ -807,15 +807,15 @@ describe('manifest, TextMate grammar, and example documents', () => {
       };
     };
 
-    const lang = pkg.contributes.languages.find((l) => l.id === 'reactive-md');
+    const lang = pkg.contributes.languages.find((l) => l.id === 'rhemlet');
     expect(lang).toBeDefined();
-    expect(lang?.extensions).toEqual(['.reactive.md']);
+    expect(lang?.extensions).toEqual(['.rmd']);
     expect(lang?.extensions).not.toContain('.md');
 
-    const customEditor = pkg.contributes.customEditors.find((e) => e.viewType === 'reactiveMd.editor');
+    const customEditor = pkg.contributes.customEditors.find((e) => e.viewType === 'rhemlet.editor');
     expect(customEditor).toBeDefined();
     expect(customEditor?.priority).toBe('option');
-    expect(customEditor?.selector).toEqual([{ filenamePattern: '*.reactive.md' }]);
+    expect(customEditor?.selector).toEqual([{ filenamePattern: '*.rmd' }]);
 
     const restricted = pkg.capabilities.untrustedWorkspaces.restrictedConfigurations;
     expect(restricted).toHaveLength(5);
@@ -826,14 +826,14 @@ describe('manifest, TextMate grammar, and example documents', () => {
   });
 
   it('has valid TextMate grammar JSON, regexes, and fenced code before reactive tags', () => {
-    const grammarPath = path.join(repoRoot, 'syntaxes', 'reactive-md.tmLanguage.json');
+    const grammarPath = path.join(repoRoot, 'syntaxes', 'rhemlet.tmLanguage.json');
     const grammar = JSON.parse(fs.readFileSync(grammarPath, 'utf8')) as {
       scopeName: string;
       patterns: Array<{ include?: string }>;
       repository: Record<string, unknown>;
     };
 
-    expect(grammar.scopeName).toBe('text.html.markdown.reactive-md');
+    expect(grammar.scopeName).toBe('text.html.markdown.rhemlet');
 
     const includes = grammar.patterns.map((p) => p.include);
     const fencedIdx = includes.indexOf('#fenced-code-block');
@@ -865,10 +865,10 @@ describe('manifest, TextMate grammar, and example documents', () => {
   });
 
   it.each([
-    'slider-formula.reactive.md',
-    'budget-macro.reactive.md',
-    'structured-samples.reactive.md',
-    'long-lecture.reactive.md',
+    'slider-formula.rmd',
+    'budget-macro.rmd',
+    'structured-samples.rmd',
+    'long-lecture.rmd',
   ])('compiles examples/%s cleanly with strict: true', (filename) => {
     const filePath = path.join(repoRoot, 'examples', filename);
     const source = fs.readFileSync(filePath, 'utf8');

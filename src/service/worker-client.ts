@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
-import type { LocalCompileOptions } from 'reactive-md/authoring';
+import type { LocalCompileOptions } from '@rhemlet/engine/authoring';
 import {
   isWorkerResponse,
   type DatasetImportFormat,
@@ -210,7 +210,7 @@ export class WorkerClient implements AnalysisTransport {
 
   private nextRequestId(): string {
     this.requestSeq += 1;
-    return `rmd-${this.requestSeq}`;
+    return `rhm-${this.requestSeq}`;
   }
 
   private ensureWorker(): Worker {

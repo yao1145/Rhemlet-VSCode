@@ -1,5 +1,5 @@
 /**
- * Typed configuration reader with Workspace Trust enforcement for ReactiveMD.
+ * Typed configuration reader with Workspace Trust enforcement for Rhemlet.
  */
 
 import * as vscode from 'vscode';
@@ -30,7 +30,7 @@ export interface ProjectExtensionsSettings {
   readonly blockedByTrust: boolean;
 }
 
-export interface ReactiveMdConfig {
+export interface RhemletConfig {
   readonly compilerBackend: CompilerBackendPreference;
   readonly colorSchemePreference: ColorSchemePreference;
   readonly colorScheme: PreviewColorScheme;
@@ -120,11 +120,11 @@ export function resolveWorkspaceRoot(uri: vscode.Uri): string | undefined {
 }
 
 /**
- * Read `reactiveMd.*` settings for `resource` while enforcing Workspace Trust
+ * Read `rhemlet.*` settings for `resource` while enforcing Workspace Trust
  * via `canUseProjectExtensions` and `canUseCustomPdfExecutable`.
  */
-export function readReactiveMdConfig(resource?: vscode.Uri): ReactiveMdConfig {
-  const cfg = vscode.workspace.getConfiguration('reactiveMd', resource);
+export function readRhemletConfig(resource?: vscode.Uri): RhemletConfig {
+  const cfg = vscode.workspace.getConfiguration('rhemlet', resource);
   const isTrusted = vscode.workspace.isTrusted === true;
 
   const compilerBackend = normalizeBackend(cfg.get<string>('compiler.backend', 'auto'));
@@ -179,7 +179,7 @@ export function readReactiveMdConfig(resource?: vscode.Uri): ReactiveMdConfig {
   };
 }
 
-export function toWorkerRuntimeOptions(config: ReactiveMdConfig): WorkerRuntimeOptions {
+export function toWorkerRuntimeOptions(config: RhemletConfig): WorkerRuntimeOptions {
   return {
     backend: config.compilerBackend,
     locale: config.locale,
@@ -187,7 +187,7 @@ export function toWorkerRuntimeOptions(config: ReactiveMdConfig): WorkerRuntimeO
 }
 
 export function buildWorkspaceProjectConfig(folder: vscode.WorkspaceFolder): WorkspaceProjectConfig {
-  const cfg = readReactiveMdConfig(folder.uri);
+  const cfg = readRhemletConfig(folder.uri);
   return {
     root: folder.uri.fsPath,
     isTrusted: cfg.isTrusted,

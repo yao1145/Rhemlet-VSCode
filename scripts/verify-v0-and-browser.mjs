@@ -7,7 +7,7 @@
  *   node scripts/verify-v0-and-browser.mjs
  *
  * Output:
- *   d:\Study\Projects\ReactiveMD\artifacts\vscode-verification-report.json
+ *   d:\Study\Projects\Rhemlet\artifacts\vscode-verification-report.json
  */
 
 import assert from 'node:assert/strict';
@@ -24,22 +24,33 @@ import {
   compileLocal,
   createLocalRuntime,
   createLocalStateFile,
-} from 'reactive-md';
-import { buildLocalProjectHost } from 'reactive-md/build';
+} from '@rhemlet/engine';
+import { buildLocalProjectHost } from '@rhemlet/engine/build';
 import {
   createLocalShareableHtml,
   defineLocalStandaloneBundle,
-} from 'reactive-md/export';
-import { createReactHost } from 'reactive-md/react';
-import { renderLocalStaticDocument } from 'reactive-md/react/server';
+} from '@rhemlet/engine/export';
+import { createReactHost } from '@rhemlet/engine/react';
+import { renderLocalStaticDocument } from '@rhemlet/engine/react/server';
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const WORKSPACE_CONTAINER = path.resolve(REPO_ROOT, '..');
 const REPORT_PATH = path.join(WORKSPACE_CONTAINER, 'artifacts', 'vscode-verification-report.json');
 
+function resolveSiblingRepo(candidates) {
+  for (const name of candidates) {
+    const candidate = path.join(WORKSPACE_CONTAINER, name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return path.join(WORKSPACE_CONTAINER, candidates[0]);
+}
+
+const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
+const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
+
 const DIST_DIR = path.join(REPO_ROOT, 'dist');
 const WORKER_ENTRY = path.join(DIST_DIR, 'worker', 'analysis-worker.mjs');
-const WORKER_WASM = path.join(DIST_DIR, 'worker', 'reactive-md-compiler-v3.wasm');
+const WORKER_WASM = path.join(DIST_DIR, 'worker', 'rhemlet-compiler-v3.wasm');
 const WEBVIEW_JS = path.join(DIST_DIR, 'webview', 'preview.js');
 const WEBVIEW_CSS = path.join(DIST_DIR, 'webview', 'preview.css');
 const ASSETS_DIR = path.join(DIST_DIR, 'assets');
@@ -49,14 +60,14 @@ const PRINT_CSS = path.join(ASSETS_DIR, 'print.css');
 const NOTICES_MD = path.join(ASSETS_DIR, 'THIRD_PARTY_NOTICES.md');
 
 const EXAMPLES = {
-  sliderFormula: path.join(REPO_ROOT, 'examples', 'slider-formula.reactive.md'),
-  budgetMacro: path.join(REPO_ROOT, 'examples', 'budget-macro.reactive.md'),
-  structuredSamples: path.join(REPO_ROOT, 'examples', 'structured-samples.reactive.md'),
-  longLecture: path.join(REPO_ROOT, 'examples', 'long-lecture.reactive.md'),
+  sliderFormula: path.join(REPO_ROOT, 'examples', 'slider-formula.rmd'),
+  budgetMacro: path.join(REPO_ROOT, 'examples', 'budget-macro.rmd'),
+  structuredSamples: path.join(REPO_ROOT, 'examples', 'structured-samples.rmd'),
+  longLecture: path.join(REPO_ROOT, 'examples', 'long-lecture.rmd'),
 };
 
-const DISCOUNT_FIXTURE_DIR = path.join(WORKSPACE_CONTAINER, 'ReactiveMD', 'examples', 'p4-discount-selector');
-const SCIFI_THEME_DIR = path.join(WORKSPACE_CONTAINER, 'RMD-Market', 'theme', 'sci-fi');
+const DISCOUNT_FIXTURE_DIR = path.join(ENGINE_REPO_DIR, 'examples', 'p4-discount-selector');
+const SCIFI_THEME_DIR = path.join(MARKET_REPO_DIR, 'theme', 'sci-fi');
 
 const DISCOUNT_SCIFI_SOURCE = [
   '<theme name="sci-fi" />',
@@ -124,7 +135,7 @@ async function loadPlaywright() {
   const req = createRequire(import.meta.url);
   const moduleSpecifiers = [
     'playwright',
-    path.join(WORKSPACE_CONTAINER, 'ReactiveMD', 'node_modules', 'playwright'),
+    path.join(ENGINE_REPO_DIR, 'node_modules', 'playwright'),
   ];
 
   for (const specifier of moduleSpecifiers) {
@@ -143,8 +154,8 @@ async function loadPlaywright() {
   const fileCandidates = [
     path.join(REPO_ROOT, 'node_modules', 'playwright', 'index.mjs'),
     path.join(REPO_ROOT, 'node_modules', 'playwright', 'index.js'),
-    path.join(WORKSPACE_CONTAINER, 'ReactiveMD', 'node_modules', 'playwright', 'index.mjs'),
-    path.join(WORKSPACE_CONTAINER, 'ReactiveMD', 'node_modules', 'playwright', 'index.js'),
+    path.join(ENGINE_REPO_DIR, 'node_modules', 'playwright', 'index.mjs'),
+    path.join(ENGINE_REPO_DIR, 'node_modules', 'playwright', 'index.js'),
   ];
 
   for (const candidate of fileCandidates) {
@@ -157,7 +168,7 @@ async function loadPlaywright() {
   }
 
   throw new Error(
-    'Unable to resolve Playwright from ReactiveMD-VSCode/node_modules or ../ReactiveMD/node_modules/playwright.',
+    'Unable to resolve Playwright from Rhemlet-VSCode/node_modules or ../Rhemlet/node_modules/playwright.',
   );
 }
 
@@ -364,7 +375,7 @@ async function runPart1WorkerBenchmark() {
   }
 
   // Broken-then-fixed source sequence.
-  const brokenUri = 'file:///virtual/broken-then-fixed.reactive.md';
+  const brokenUri = 'file:///virtual/broken-then-fixed.rmd';
   const brokenDocBase = {
     uri: brokenUri,
     openInstanceId: 'broken-seq-1',
@@ -424,7 +435,7 @@ async function runPart1WorkerBenchmark() {
   };
   await client.request({ kind: 'disposeDocument', uri: brokenUri, openInstanceId: brokenDocBase.openInstanceId });
 
-  // 20 sequential incremental edits on long-lecture.reactive.md and structured-samples.reactive.md.
+  // 20 sequential incremental edits on long-lecture.rmd and structured-samples.rmd.
   async function benchmarkIncrementalEdits(label, baseSource, makeEdit, uri) {
     const openInstanceId = `inc-${label}`;
     const baseDoc = { uri, openInstanceId, configKey: 'default' };
@@ -657,7 +668,7 @@ function createWebviewHarnessHtml({ cssHref, previewScriptHref, projectScriptHre
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ReactiveMD VS Code Webview Harness</title>
+  <title>Rhemlet VS Code Webview Harness</title>
   <link rel="stylesheet" href="${cssHref}" />
 </head>
 <body>
@@ -665,11 +676,11 @@ function createWebviewHarnessHtml({ cssHref, previewScriptHref, projectScriptHre
   <script>
     (function () {
       let savedState = undefined;
-      window.__rmdPostedMessages = [];
+      window.__rhmPostedMessages = [];
       window.acquireVsCodeApi = function () {
         return {
           postMessage: function (message) {
-            window.__rmdPostedMessages.push(structuredClone(message));
+            window.__rhmPostedMessages.push(structuredClone(message));
           },
           getState: function () { return savedState; },
           setState: function (state) { savedState = state; }
@@ -718,7 +729,7 @@ async function readSampleTableRowIds(page, tableSelector = 'table') {
 
 async function verifyNumberInputStepHint(page, label) {
   const control = page
-    .locator('.local-number[data-rmd-component="number"]')
+    .locator('.local-number[data-rhm-component="number"]')
     .filter({ has: page.getByLabel(label) })
     .first();
   const hintLocator = control.locator('.md-hint');
@@ -730,17 +741,17 @@ async function verifyNumberInputStepHint(page, label) {
 }
 
 async function verifyChartIdleAndInteractiveReadout(page, chartIndex = 0) {
-  const chart = page.locator('.rmd-chart[data-rmd-component="chart"]').nth(chartIndex);
+  const chart = page.locator('.rhm-chart[data-rhm-component="chart"]').nth(chartIndex);
   await chart.waitFor({ state: 'visible' });
 
   // 1. Idle state: readout must remain visually hidden (sr-only), no tooltip visible.
-  const idleReadout = chart.locator('[data-rmd-part="readout"]');
+  const idleReadout = chart.locator('[data-rhm-part="readout"]');
   const idleClass = (await idleReadout.getAttribute('class')) ?? '';
   assert.ok(
-    idleClass.includes('local-visual-sr-only') && !idleClass.includes('rmd-chart-readout'),
+    idleClass.includes('local-visual-sr-only') && !idleClass.includes('rhm-chart-readout'),
     `Expected idle chart readout to be sr-only, got class="${idleClass}"`,
   );
-  const idleTooltipCount = await chart.locator('.rmd-chart-tooltip').count();
+  const idleTooltipCount = await chart.locator('.rhm-chart-tooltip').count();
   assert.equal(idleTooltipCount, 0, 'Expected no chart tooltip while idle');
 
   // Verify no visible hover/keyboard hint text clutter in chart outside sr-only.
@@ -758,8 +769,8 @@ async function verifyChartIdleAndInteractiveReadout(page, chartIndex = 0) {
 
   // 2. Hover readout check.
   await chart.scrollIntoViewIfNeeded();
-  const plot = chart.locator('[data-rmd-part="plot"]');
-  const hitTargets = chart.locator('[data-rmd-part="hit"], [data-rmd-part="bar"], [data-rmd-part="slice"]');
+  const plot = chart.locator('[data-rhm-part="plot"]');
+  const hitTargets = chart.locator('[data-rhm-part="hit"], [data-rhm-part="bar"], [data-rhm-part="slice"]');
   const hitCount = await hitTargets.count();
   assert.ok(hitCount > 0, 'Expected at least one interactive chart mark');
 
@@ -767,9 +778,9 @@ async function verifyChartIdleAndInteractiveReadout(page, chartIndex = 0) {
   assert.ok(firstBox, 'Expected bounding box for first chart mark');
   await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + firstBox.height / 2);
 
-  await chart.locator('.rmd-chart-readout, .rmd-chart-tooltip').first().waitFor({ state: 'visible', timeout: 5000 });
+  await chart.locator('.rhm-chart-readout, .rhm-chart-tooltip').first().waitFor({ state: 'visible', timeout: 5000 });
   const hoverReadoutText = (await idleReadout.innerText()).trim();
-  const hoverTooltipText = (await chart.locator('.rmd-chart-tooltip').first().innerText().catch(() => '')).trim();
+  const hoverTooltipText = (await chart.locator('.rhm-chart-tooltip').first().innerText().catch(() => '')).trim();
   assert.ok(
     hoverReadoutText.length > 0 || hoverTooltipText.length > 0,
     'Expected visible readout/tooltip details on chart hover',
@@ -785,11 +796,11 @@ async function verifyChartIdleAndInteractiveReadout(page, chartIndex = 0) {
   await page.keyboard.press('ArrowRight');
   await page.waitForFunction(
     (idx) => {
-      const charts = document.querySelectorAll('.rmd-chart[data-rmd-component="chart"]');
+      const charts = document.querySelectorAll('.rhm-chart[data-rhm-component="chart"]');
       const c = charts[idx];
       if (!c) return false;
-      const readout = c.querySelector('[data-rmd-part="readout"]');
-      return Boolean(readout && readout.classList.contains('rmd-chart-readout') && (readout.textContent ?? '').trim().length > 0);
+      const readout = c.querySelector('[data-rhm-part="readout"]');
+      return Boolean(readout && readout.classList.contains('rhm-chart-readout') && (readout.textContent ?? '').trim().length > 0);
     },
     chartIndex,
     { timeout: 5000 },
@@ -853,7 +864,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
   const cssHref = pathToFileURL(WEBVIEW_CSS).href;
   const previewScriptHref = pathToFileURL(WEBVIEW_JS).href;
 
-  // --- Test A: structured-samples.reactive.md ---
+  // --- Test A: structured-samples.rmd ---
   const testAHtmlPath = path.join(tempDir, 'webview-test-a.html');
   await writeFile(
     testAHtmlPath,
@@ -869,8 +880,8 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
       await page.goto(pathToFileURL(testAHtmlPath).href, { waitUntil: 'load' });
 
       await page.waitForFunction(() =>
-        Array.isArray(window.__rmdPostedMessages) &&
-        window.__rmdPostedMessages.some((m) => m?.type === 'ready' && m?.protocolVersion === 1),
+        Array.isArray(window.__rhmPostedMessages) &&
+        window.__rhmPostedMessages.some((m) => m?.type === 'ready' && m?.protocolVersion === 1),
       );
 
       const docA = {
@@ -927,10 +938,10 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
         );
       }, docA);
       await page.waitForFunction(() =>
-        window.__rmdPostedMessages.some((m) => m?.type === 'stateSnapshot' && m?.requestId === 'snap-a-30'),
+        window.__rhmPostedMessages.some((m) => m?.type === 'stateSnapshot' && m?.requestId === 'snap-a-30'),
       );
       const snapshotMsg = await page.evaluate(() =>
-        window.__rmdPostedMessages.find((m) => m?.type === 'stateSnapshot' && m?.requestId === 'snap-a-30'),
+        window.__rhmPostedMessages.find((m) => m?.type === 'stateSnapshot' && m?.requestId === 'snap-a-30'),
       );
       assert.deepEqual(snapshotMsg.doc, docA, 'stateSnapshot doc identity mismatch');
       assert.equal(snapshotMsg.state.parameters.threshold, 30, 'stateSnapshot must capture live threshold=30');
@@ -940,7 +951,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
       await page.getByText('No valid samples').waitFor({ state: 'visible' });
       const rowsAt31 = await readSampleTableRowIds(page);
       assert.deepEqual(rowsAt31, [], `Expected empty rows at threshold 31, got ${JSON.stringify(rowsAt31)}`);
-      await page.locator('.rmd-chart-empty').waitFor({ state: 'visible' });
+      await page.locator('.rhm-chart-empty').waitFor({ state: 'visible' });
 
       // Threshold 31 -> 20 (recovery)
       await setNumberInput(thresholdInput, 20);
@@ -950,15 +961,15 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
 
       // Click a rendered prose block to verify sourceNavigate postMessage.
       const proseTarget = page
-        .locator('[data-rmd-source-start][data-rmd-source-end]')
+        .locator('[data-rhm-source-start][data-rhm-source-end]')
         .filter({ hasText: 'Mean: 25' })
         .first();
       await proseTarget.click();
       await page.waitForFunction(() =>
-        window.__rmdPostedMessages.some((m) => m?.type === 'sourceNavigate'),
+        window.__rhmPostedMessages.some((m) => m?.type === 'sourceNavigate'),
       );
       const navMsg = await page.evaluate(() =>
-        window.__rmdPostedMessages.find((m) => m?.type === 'sourceNavigate'),
+        window.__rhmPostedMessages.find((m) => m?.type === 'sourceNavigate'),
       );
       assert.deepEqual(navMsg.doc, docA, 'sourceNavigate doc identity mismatch');
       assert.ok(
@@ -991,7 +1002,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
     }
   })();
 
-  // --- Test B: slider-formula.reactive.md preserves slider across prose edit ---
+  // --- Test B: slider-formula.rmd preserves slider across prose edit ---
   const testBResult = await (async () => {
     const { context, blockedRequests } = await createOfflineContext(browser);
     try {
@@ -999,7 +1010,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
       const { consoleErrors, pageErrors } = attachPageErrorCollectors(page);
       await page.goto(pathToFileURL(testAHtmlPath).href, { waitUntil: 'load' });
       await page.waitForFunction(() =>
-        window.__rmdPostedMessages.some((m) => m?.type === 'ready' && m?.protocolVersion === 1),
+        window.__rhmPostedMessages.some((m) => m?.type === 'ready' && m?.protocolVersion === 1),
       );
 
       const baseDoc = {
@@ -1112,7 +1123,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
       await page.goto(pathToFileURL(testCHtmlPath).href, { waitUntil: 'load' });
 
       await page.waitForFunction(() =>
-        window.__rmdPostedMessages.some((m) => m?.type === 'ready' && m?.protocolVersion === 1),
+        window.__rhmPostedMessages.some((m) => m?.type === 'ready' && m?.protocolVersion === 1),
       );
 
       const compiledC = compileLocal(DISCOUNT_SCIFI_SOURCE, {
@@ -1123,7 +1134,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
       assert.equal(compiledC.ok, true, 'Failed to compile discount-selector + sci-fi document');
 
       const docC = {
-        uri: pathToFileURL(path.join(vproject.projectRoot, 'quote.reactive.md')).href,
+        uri: pathToFileURL(path.join(vproject.projectRoot, 'quote.rmd')).href,
         openInstanceId: 'webview-c',
         revision: 1,
         configKey: vproject.built.host.config.key,
@@ -1150,7 +1161,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
         },
       );
 
-      const themedRoot = page.locator('[data-rmd-theme="sci-fi"]').first();
+      const themedRoot = page.locator('[data-rhm-theme="sci-fi"]').first();
       await themedRoot.waitFor({ state: 'visible' });
 
       const widget = page.locator('[data-discount="vip"]');
@@ -1418,7 +1429,7 @@ async function runPart3OfflineExportTests(browser, tempDir, sources, vproject) {
         projectNotices: vproject.built.standaloneBundle?.notices,
       }),
       verify: async (page) => {
-        await page.locator('[data-rmd-theme="sci-fi"]').first().waitFor({ state: 'visible' });
+        await page.locator('[data-rhm-theme="sci-fi"]').first().waitFor({ state: 'visible' });
         const widget = page.locator('[data-discount="vip"]');
         await widget.waitFor({ state: 'visible' });
         await page.getByText('Selected rate: 15%').waitFor({ state: 'visible' });
@@ -1482,13 +1493,13 @@ async function runPart3OfflineExportTests(browser, tempDir, sources, vproject) {
 async function main() {
   assertBuiltArtifactsExist();
 
-  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'rmd-vscode-verify-'));
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), 'rhm-vscode-verify-'));
   let browser;
   try {
     // Part 1: V0 Worker Thread benchmark.
     const part1 = await runPart1WorkerBenchmark();
 
-    // Load Playwright dynamically (local or ../ReactiveMD/node_modules/playwright).
+    // Load Playwright dynamically (local or ../Rhemlet/node_modules/playwright).
     const { api: playwright, resolvedFrom } = await loadPlaywright();
     const playwrightVersion = getPlaywrightVersion(resolvedFrom);
     browser = await playwright.chromium.launch({ headless: true });

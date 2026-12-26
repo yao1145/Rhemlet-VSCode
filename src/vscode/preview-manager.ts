@@ -1,12 +1,12 @@
 /**
- * Manages ReactiveMD preview Webview panels with strict CSP, nonce-gated
+ * Manages Rhemlet preview Webview panels with strict CSP, nonce-gated
  * project host script loading, verified local raster asset URIs, validated
  * Host <-> Webview messaging, and state snapshot requests for export.
  */
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { LocalDocument } from 'reactive-md';
+import type { LocalDocument } from '@rhemlet/engine';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
 import type { SourceRange } from '../core/position';
 import {
@@ -23,7 +23,7 @@ import {
 import { buildWebviewCsp, createCspNonce, resolveSafeLinkTarget } from '../core/security';
 import { resolveWebviewAssetPaths } from '../export/asset-collector';
 import type { ProjectManager } from '../project/project-manager';
-import { readReactiveMdConfig, resolveWorkspaceRoot } from './config';
+import { readRhemletConfig, resolveWorkspaceRoot } from './config';
 
 interface PendingStateRequest {
   readonly requestId: string;
@@ -218,7 +218,7 @@ export class PreviewManager implements vscode.Disposable {
   }
 
   private resolveProjectScriptPath(documentUri: vscode.Uri, workspaceRoot?: string): string | undefined {
-    const cfg = readReactiveMdConfig(documentUri);
+    const cfg = readRhemletConfig(documentUri);
     if (!cfg.isTrusted || !cfg.projectExtensions.enabled || !workspaceRoot) {
       return undefined;
     }
@@ -283,11 +283,11 @@ export class PreviewManager implements vscode.Disposable {
     const nonce = createCspNonce();
     const fileName = entry.documentUri.scheme === 'file'
       ? path.basename(entry.documentUri.fsPath)
-      : 'ReactiveMD Preview';
+      : 'Rhemlet Preview';
 
     entry.ready = false;
     entry.hasValidPreview = false;
-    // Note: preview.js MUST load before projectScriptUri so globalThis.__RMD_WEBVIEW_MODULES__
+    // Note: preview.js MUST load before projectScriptUri so globalThis.__RHM_WEBVIEW_MODULES__
     // is already installed when the project host bundle runs.
     webview.html = buildPreviewWebviewHtml({
       cspSource: webview.cspSource,
@@ -330,7 +330,7 @@ export class PreviewManager implements vscode.Disposable {
   }
 
   private postSnapshot(entry: PreviewPanelEntry, payload: PreviewRenderPayload): void {
-    const cfg = readReactiveMdConfig(entry.documentUri);
+    const cfg = readRhemletConfig(entry.documentUri);
     const effectiveRenderState: PreviewRenderState = payload.renderState;
     const isStale = effectiveRenderState === 'stale-previous';
     const assetUris = isStale ? {} : this.buildAssetUriMap(entry, payload.compiled);
@@ -416,10 +416,10 @@ export class PreviewManager implements vscode.Disposable {
     const projectScriptPath = this.resolveProjectScriptPath(document.uri, workspaceRoot);
     const fileName = document.uri.scheme === 'file'
       ? path.basename(document.uri.fsPath)
-      : 'Untitled ReactiveMD';
+      : 'Untitled Rhemlet';
 
     const panel = vscode.window.createWebviewPanel(
-      'reactiveMd.preview',
+      'rhemlet.preview',
       `Preview: ${fileName}`,
       { viewColumn, preserveFocus: viewColumn === vscode.ViewColumn.Beside },
       {
@@ -654,7 +654,7 @@ export class PreviewManager implements vscode.Disposable {
     }
 
     this.stateRequestSeq += 1;
-    const requestId = `rmd-state-${this.stateRequestSeq}`;
+    const requestId = `rhm-state-${this.stateRequestSeq}`;
 
     return new Promise<StateSnapshotMessage | undefined>((resolve) => {
       const timer = setTimeout(() => {
@@ -681,7 +681,7 @@ export class PreviewManager implements vscode.Disposable {
 
   updateTheme(): void {
     for (const entry of this.allEntries()) {
-      const cfg = readReactiveMdConfig(entry.documentUri);
+      const cfg = readRhemletConfig(entry.documentUri);
       const message: HostToWebviewMessage = {
         type: 'themeChanged',
         colorScheme: cfg.colorScheme,

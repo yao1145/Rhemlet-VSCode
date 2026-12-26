@@ -16,8 +16,8 @@ export interface EngineDiagnosticRelatedRange {
 }
 
 /**
- * Structural match for `Diagnostic` exported by `reactive-md/authoring` and
- * `reactive-md/compiler/session`.
+ * Structural match for `Diagnostic` exported by `@rhemlet/engine/authoring` and
+ * `@rhemlet/engine/compiler/session`.
  */
 export interface EngineDiagnosticLike {
   readonly code: string;

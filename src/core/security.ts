@@ -45,11 +45,11 @@ export function buildWebviewCsp({ cspSource, nonce }: WebviewCspOptions): string
 /* ------------------------------------------------------------------ */
 
 export const RESTRICTED_CONFIGURATION_KEYS: readonly string[] = Object.freeze([
-  'reactiveMd.projectExtensions.enabled',
-  'reactiveMd.projectExtensions.pluginDir',
-  'reactiveMd.projectExtensions.themeDir',
-  'reactiveMd.projectExtensions.extensionsEntry',
-  'reactiveMd.pdf.executablePath',
+  'rhemlet.projectExtensions.enabled',
+  'rhemlet.projectExtensions.pluginDir',
+  'rhemlet.projectExtensions.themeDir',
+  'rhemlet.projectExtensions.extensionsEntry',
+  'rhemlet.pdf.executablePath',
 ]);
 
 export function isRestrictedConfigurationKey(key: string): boolean {

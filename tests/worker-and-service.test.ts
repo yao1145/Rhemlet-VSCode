@@ -1,24 +1,24 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
-import { createLocalRuntime } from 'reactive-md';
-import { localCompileOptionsKey } from 'reactive-md/compiler/session';
-import { minimalPreset } from 'reactive-md/presets/minimal';
-import { createReactHost } from 'reactive-md/react';
+import { createLocalRuntime } from '@rhemlet/engine';
+import { localCompileOptionsKey } from '@rhemlet/engine/compiler/session';
+import { minimalPreset } from '@rhemlet/engine/presets/minimal';
+import { createReactHost } from '@rhemlet/engine/react';
 import {
   createLocalConfig,
   LOCAL_DOCUMENT_EXPRESSIONS_PROTOCOL_V2,
   LOCAL_SDK_VERSION,
   negotiateLocalDocumentExpressions,
-} from 'reactive-md/sdk';
+} from '@rhemlet/engine/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DocumentIdentity, WorkerResponse } from '../src/core/protocol';
 import {
   DEFAULT_HOST_CONFIG_KEY,
-  ReactiveMdLanguageService,
+  RhemletLanguageService,
 } from '../src/service/language-service';
 import {
   createInProcessTransport,
@@ -33,13 +33,18 @@ import {
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, '..');
+function resolveSiblingRepo(candidates: readonly string[]): string {
+  for (const name of candidates) {
+    const candidate = path.resolve(repoRoot, '..', name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return path.resolve(repoRoot, '..', candidates[0]);
+}
 const structuredSamplesPath = path.resolve(
-  repoRoot,
-  '..',
-  'ReactiveMD',
+  resolveSiblingRepo(['Rhemlet', 'ReactiveMD']),
   'examples',
   'local',
-  'structured-samples.reactive.md',
+  'structured-samples.rmd',
 );
 const structuredSamplesSource = readFileSync(structuredSamplesPath, 'utf8');
 
@@ -47,10 +52,10 @@ const require = createRequire(import.meta.url);
 
 function resolveV3Wasm(): string {
   try {
-    return require.resolve('reactive-md/compiler/v3.wasm', { paths: [repoRoot] });
+    return require.resolve('@rhemlet/engine/compiler/v3.wasm', { paths: [repoRoot] });
   } catch {
-    const pkgPath = require.resolve('reactive-md/package.json', { paths: [repoRoot] });
-    return path.resolve(path.dirname(pkgPath), 'dist-library', 'reactive-md-compiler-v3.wasm');
+    const pkgPath = require.resolve('@rhemlet/engine/package.json', { paths: [repoRoot] });
+    return path.resolve(path.dirname(pkgPath), 'dist-library', 'rhemlet-compiler-v3.wasm');
   }
 }
 
@@ -85,7 +90,7 @@ function createDocExprV2Options() {
   return { documentExpressionsV2: contract };
 }
 
-import type { LocalTable } from 'reactive-md/authoring';
+import type { LocalTable } from '@rhemlet/engine/authoring';
 
 function evalDatasetSnapshot(document: NonNullable<WorkerAnalyzePayload['document']>) {
   const runtime = createLocalRuntime(document);
@@ -112,12 +117,12 @@ function evalDatasetSnapshot(document: NonNullable<WorkerAnalyzePayload['documen
   }
 }
 
-describe('analysis-worker, WorkerClient, and ReactiveMdLanguageService', () => {
+describe('analysis-worker, WorkerClient, and RhemletLanguageService', () => {
   let tmpDir = '';
   let workerBundlePath = '';
 
   beforeAll(async () => {
-    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vscode-worker-test-'));
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-worker-test-'));
     workerBundlePath = path.join(tmpDir, 'analysis-worker.mjs');
     await esbuild.build({
       entryPoints: [path.join(repoRoot, 'src', 'worker', 'analysis-worker.ts')],
@@ -127,12 +132,12 @@ describe('analysis-worker, WorkerClient, and ReactiveMdLanguageService', () => {
       platform: 'node',
       target: 'node22',
       banner: {
-        js: 'import { createRequire as __rmdCreateRequire } from "node:module"; const require = __rmdCreateRequire(import.meta.url);',
+        js: 'import { createRequire as __rhmCreateRequire } from "node:module"; const require = __rhmCreateRequire(import.meta.url);',
       },
       external: ['playwright', 'playwright-core', 'vite', 'esbuild', 'fsevents'],
       logLevel: 'silent',
     });
-    cpSync(resolveV3Wasm(), path.join(tmpDir, 'reactive-md-compiler-v3.wasm'));
+    cpSync(resolveV3Wasm(), path.join(tmpDir, 'rhemlet-compiler-v3.wasm'));
   }, 30_000);
 
   afterAll(() => {
@@ -145,7 +150,7 @@ describe('analysis-worker, WorkerClient, and ReactiveMdLanguageService', () => {
     it('matches diagnostics, Chinese fields, row order, and mean across Wasm V3 and simulated JS fallback', async () => {
       const client = new WorkerClient({ workerScript: workerBundlePath });
       try {
-        const uri = 'file:///workspace/structured-samples.reactive.md';
+        const uri = 'file:///workspace/structured-samples.rmd';
 
         const wasmRes = await client.analyze({
           doc: makeDoc(uri, 1, 'open-wasm'),
@@ -208,7 +213,7 @@ describe('analysis-worker, WorkerClient, and ReactiveMdLanguageService', () => {
     it('coalesces rapid analyze bursts per document and keeps only the latest pending revision', async () => {
       const client = new WorkerClient({ workerScript: workerBundlePath });
       try {
-        const uri = 'file:///workspace/burst.reactive.md';
+        const uri = 'file:///workspace/burst.rmd';
         const docBase = 'open-burst';
 
         const promises = Array.from({ length: 12 }, (_, idx) => {
@@ -252,7 +257,7 @@ describe('analysis-worker, WorkerClient, and ReactiveMdLanguageService', () => {
         platform: 'node',
         target: 'node22',
         banner: {
-          js: 'import { createRequire as __rmdCreateRequire } from "node:module"; const require = __rmdCreateRequire(import.meta.url);',
+          js: 'import { createRequire as __rhmCreateRequire } from "node:module"; const require = __rhmCreateRequire(import.meta.url);',
         },
         external: ['playwright', 'playwright-core', 'vite', 'esbuild', 'fsevents'],
         logLevel: 'silent',
@@ -289,7 +294,7 @@ if (parentPort) {
         const exprOpts = createDocExprV2Options();
         await client.setConfig('custom-key', undefined, exprOpts);
 
-        const doc = makeDoc('file:///workspace/recover.reactive.md', 1, 'open-r', 'custom-key');
+        const doc = makeDoc('file:///workspace/recover.rmd', 1, 'open-r', 'custom-key');
         const first = await client.analyze({
           doc,
           source: '<number bind="n" label="N" initial="2">\n\n{{ scaleScore(n, 5) }}',
@@ -335,8 +340,8 @@ if (parentPort) {
         },
       };
 
-      const service = new ReactiveMdLanguageService({ transport: gatedTransport });
-      const uri = 'file:///workspace/stale.reactive.md';
+      const service = new RhemletLanguageService({ transport: gatedTransport });
+      const uri = 'file:///workspace/stale.rmd';
 
       const openP = service.openDocument(uri, '<number bind="a" label="A" initial="1">', 1);
       const firstOpenId = service.getDocument(uri)!.doc.openInstanceId;
@@ -375,14 +380,14 @@ if (parentPort) {
 
     it('handles undo clearing diagnostics and multi-root workspace config isolation', async () => {
       const handler = createWorkerMessageHandler();
-      const service = new ReactiveMdLanguageService({
+      const service = new RhemletLanguageService({
         transport: createInProcessTransport(handler),
       });
 
       const rootA = 'file:///workspace/root-a';
       const rootB = 'file:///workspace/root-b';
-      const docA = `${rootA}/report.reactive.md`;
-      const docB = `${rootB}/report.reactive.md`;
+      const docA = `${rootA}/report.rmd`;
+      const docB = `${rootB}/report.rmd`;
 
       await service.setWorkspaceConfig(rootA, undefined, createDocExprV2Options());
 
@@ -421,11 +426,11 @@ if (parentPort) {
       expect(DEFAULT_HOST_CONFIG_KEY).toBe(defaultHostKey);
 
       const handler = createWorkerMessageHandler();
-      const service = new ReactiveMdLanguageService({
+      const service = new RhemletLanguageService({
         transport: createInProcessTransport(handler),
       });
       try {
-        const defaultUri = 'file:///workspace/default-host/doc.reactive.md';
+        const defaultUri = 'file:///workspace/default-host/doc.rmd';
         const defaultRes = await service.openDocument(
           defaultUri,
           '<number bind="n" label="N" initial="1">',
@@ -436,7 +441,7 @@ if (parentPort) {
         expect(defaultRes.doc.hostConfigKey).toBe(defaultHostKey);
 
         const customRoot = 'file:///workspace/custom-host';
-        const customUri = `${customRoot}/doc.reactive.md`;
+        const customUri = `${customRoot}/doc.rmd`;
         const customConfig = createLocalConfig({ presets: [minimalPreset] });
         expect(customConfig.key).not.toBe(defaultHostKey);
 
@@ -462,10 +467,10 @@ if (parentPort) {
   describe('diagnostics: CJK, emoji, CRLF, unclosed tag, and nested macro call chain', () => {
     it('reports accurate UTF-16 ranges and macro relatedInformation and clears when fixed', async () => {
       const handler = createWorkerMessageHandler();
-      const service = new ReactiveMdLanguageService({
+      const service = new RhemletLanguageService({
         transport: createInProcessTransport(handler),
       });
-      const uri = 'file:///workspace/diags.reactive.md';
+      const uri = 'file:///workspace/diags.rmd';
 
       const crlfUnclosed = '# 标题 🚀\r\n\r\n中文内容 😀\r\n\r\n<data-table label="表">\r\n';
       const unclosedRes = await service.openDocument(uri, crlfUnclosed, 1);
@@ -505,11 +510,11 @@ if (parentPort) {
   describe('completions, hover, navigation, quick-fixes, formatting, symbols', () => {
     it('completes tags, attributes, Chinese dataset fields, host functions with cursorOffset, and suppresses inside fenced code', async () => {
       const handler = createWorkerMessageHandler();
-      const service = new ReactiveMdLanguageService({
+      const service = new RhemletLanguageService({
         transport: createInProcessTransport(handler),
       });
       const root = 'file:///workspace/author';
-      const uri = `${root}/author.reactive.md`;
+      const uri = `${root}/author.rmd`;
 
       await service.setWorkspaceConfig(root, undefined, createDocExprV2Options());
 
@@ -560,11 +565,11 @@ if (parentPort) {
 
     it('provides hover, signature help, definition, references, rename, quick-fix, formatting, and document symbols', async () => {
       const handler = createWorkerMessageHandler();
-      const service = new ReactiveMdLanguageService({
+      const service = new RhemletLanguageService({
         transport: createInProcessTransport(handler),
       });
       const root = 'file:///workspace/nav';
-      const uri = `${root}/nav.reactive.md`;
+      const uri = `${root}/nav.rmd`;
 
       await service.setWorkspaceConfig(root, undefined, createDocExprV2Options());
 
@@ -664,7 +669,7 @@ if (parentPort) {
   describe('dataset import (CSV & JSON)', () => {
     it('imports CSV and JSON datasets with inferred types, key, and strict compile pass', async () => {
       const handler = createWorkerMessageHandler();
-      const service = new ReactiveMdLanguageService({
+      const service = new RhemletLanguageService({
         transport: createInProcessTransport(handler),
       });
 

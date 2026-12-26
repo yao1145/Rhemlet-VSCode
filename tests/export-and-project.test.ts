@@ -4,9 +4,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { build as viteBuild } from 'vite';
-import { compileLocal, createLocalRuntime, createLocalStateFile } from 'reactive-md';
-import { createReactHost } from 'reactive-md/react';
-import type { LocalViteApi } from 'reactive-md/build';
+import { compileLocal, createLocalRuntime, createLocalStateFile } from '@rhemlet/engine';
+import { createReactHost } from '@rhemlet/engine/react';
+import type { LocalViteApi } from '@rhemlet/engine/build';
 import {
   collectDocumentAssetRefs,
   collectInlineExportAssets,
@@ -26,27 +26,32 @@ import {
 } from '../src/export/pdf-exporter';
 import { linkProjectPackages } from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
-import { ReactiveMdLanguageService } from '../src/service/language-service';
+import { RhemletLanguageService } from '../src/service/language-service';
 import { createInProcessTransport } from '../src/service/worker-client';
 import { createWorkerMessageHandler } from '../src/worker/analysis-worker';
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
+function resolveSiblingRepo(candidates: readonly string[]): string {
+  for (const name of candidates) {
+    const candidate = path.resolve(WORKSPACE_ROOT, '..', name);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.resolve(WORKSPACE_ROOT, '..', candidates[0]);
+}
+const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
+const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
 const STRUCTURED_SAMPLES_PATH = path.resolve(
-  WORKSPACE_ROOT,
-  '..',
-  'ReactiveMD',
+  ENGINE_REPO_DIR,
   'examples',
   'local',
-  'structured-samples.reactive.md',
+  'structured-samples.rmd',
 );
 const DISCOUNT_FIXTURE_DIR = path.resolve(
-  WORKSPACE_ROOT,
-  '..',
-  'ReactiveMD',
+  ENGINE_REPO_DIR,
   'examples',
   'p4-discount-selector',
 );
-const SCIFI_THEME_DIR = path.resolve(WORKSPACE_ROOT, '..', 'RMD-Market', 'theme', 'sci-fi');
+const SCIFI_THEME_DIR = path.resolve(MARKET_REPO_DIR, 'theme', 'sci-fi');
 
 // Minimal valid 1x1 transparent PNG.
 const TINY_PNG_BYTES = Buffer.from(
@@ -101,9 +106,9 @@ async function populateDiscountAndSciFiWorkspace(root: string): Promise<void> {
 }
 
 describe('HTML exporter (interactive & static)', () => {
-  it('exports structured-samples.reactive.md in interactive and static modes with initial values and atomic writes', async () => {
+  it('exports structured-samples.rmd in interactive and static modes with initial values and atomic writes', async () => {
     const source = await readFile(STRUCTURED_SAMPLES_PATH, 'utf8');
-    const outDir = await makeTempDir('rmd-vscode-html-');
+    const outDir = await makeTempDir('rhm-vscode-html-');
     const interactiveOut = path.join(outDir, 'interactive.html');
     const staticOut = path.join(outDir, 'static.html');
 
@@ -119,7 +124,7 @@ describe('HTML exporter (interactive & static)', () => {
     expect(interactive.state.parameters.threshold).toBe(20);
     expect(interactive.html).toContain('Mean: 25');
     expect(interactive.html).toContain('<script');
-    expect(interactive.html).toContain('reactive-md-html');
+    expect(interactive.html).toContain('rhemlet-html');
     expect(interactive.html).toContain('Structured Samples (Interactive)');
     // Verify offline standalone bundle script is embedded in interactive output.
     expect(interactive.html.length).toBeGreaterThan(50_000);
@@ -142,20 +147,20 @@ describe('HTML exporter (interactive & static)', () => {
 
     // No temp files left behind after atomic writes.
     const files = await readdir(outDir);
-    expect(files.filter((f) => f.includes('.rmd-tmp-'))).toEqual([]);
+    expect(files.filter((f) => f.includes('.rhm-tmp-'))).toEqual([]);
     expect(files.sort()).toEqual(['interactive.html', 'static.html']);
   });
 
   it('exports custom preview snapshot (threshold = 30) using real language service identities and rejects mismatches', async () => {
     const source = await readFile(STRUCTURED_SAMPLES_PATH, 'utf8');
     const defaultHost = createReactHost();
-    const service = new ReactiveMdLanguageService({
+    const service = new RhemletLanguageService({
       transport: createInProcessTransport(createWorkerMessageHandler()),
     });
 
     try {
       const outcome = await service.openDocument(
-        'file:///workspace/structured-samples.reactive.md',
+        'file:///workspace/structured-samples.rmd',
         source,
         7,
       );
@@ -251,7 +256,7 @@ describe('HTML exporter (interactive & static)', () => {
             expectedCompileOptionsKey: doc.configKey,
             actualCompileOptionsKey: doc.configKey,
             expectedHostConfigKey: hostConfigKey,
-            actualHostConfigKey: 'rmd-stale-host-config',
+            actualHostConfigKey: 'rhm-stale-host-config',
           },
         }),
       ).rejects.toBeInstanceOf(ExportStateMismatchError);
@@ -269,8 +274,8 @@ describe('HTML exporter (interactive & static)', () => {
             actualRevision: doc.revision,
             expectedCompileOptionsKey: doc.configKey,
             actualCompileOptionsKey: doc.configKey,
-            expectedHostConfigKey: 'rmd-other-host-config',
-            actualHostConfigKey: 'rmd-other-host-config',
+            expectedHostConfigKey: 'rhm-other-host-config',
+            actualHostConfigKey: 'rhm-other-host-config',
           },
         }),
       ).rejects.toBeInstanceOf(ExportStateMismatchError);
@@ -291,7 +296,7 @@ describe('HTML exporter (interactive & static)', () => {
   });
 
   it('writeFileAtomically creates parent dirs and leaves no temp file on success', async () => {
-    const dir = await makeTempDir('rmd-atomic-');
+    const dir = await makeTempDir('rhm-atomic-');
     const target = path.join(dir, 'nested', 'out.html');
     await writeFileAtomically(target, '<!doctype html><title>ok</title>');
     expect(await readFile(target, 'utf8')).toBe('<!doctype html><title>ok</title>');
@@ -302,8 +307,8 @@ describe('HTML exporter (interactive & static)', () => {
 
 describe('Asset collector & security', () => {
   it('inlines valid PNG and rejects parent traversal, SVG, and outside-root symlinks', async () => {
-    const root = await makeTempDir('rmd-assets-root-');
-    const outside = await makeTempDir('rmd-assets-outside-');
+    const root = await makeTempDir('rhm-assets-root-');
+    const outside = await makeTempDir('rhm-assets-outside-');
     const docDir = path.join(root, 'docs');
     const imgDir = path.join(docDir, 'images');
     await mkdir(imgDir, { recursive: true });
@@ -413,7 +418,7 @@ describe('PDF capability probe & export', () => {
       expect(probe.executablePath).toBeTruthy();
       expect(fs.existsSync(probe.executablePath!)).toBe(true);
 
-      const outDir = await makeTempDir('rmd-pdf-');
+      const outDir = await makeTempDir('rhm-pdf-');
       const pdfPath = path.join(outDir, 'report.pdf');
       const result = await exportDocumentToPdf({
         source,
@@ -424,7 +429,7 @@ describe('PDF capability probe & export', () => {
       });
       expect(result.bytes.byteLength).toBeGreaterThan(1000);
       expect(Buffer.from(result.bytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
-      expect((await readdir(outDir)).filter((f) => f.includes('.rmd-tmp-'))).toEqual([]);
+      expect((await readdir(outDir)).filter((f) => f.includes('.rhm-tmp-'))).toEqual([]);
     } else {
       expect(probe.guidance?.installPlaywright).toContain('playwright-core');
       expect(probe.guidance?.installChromium).toContain('chromium');
@@ -453,21 +458,21 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
   ].join('\n');
 
   it('reports only missing project dependencies before attempting a build', async () => {
-    const root = await makeTempDir('rmd-proj-incomplete-');
+    const root = await makeTempDir('rhm-proj-incomplete-');
     linkProjectPackages(root, ['vite']);
-    const manager = new ProjectManager({ cacheDir: await makeTempDir('rmd-proj-cache-') });
+    const manager = new ProjectManager({ cacheDir: await makeTempDir('rhm-proj-cache-') });
     try {
       const state = await manager.loadWorkspace({ root, isTrusted: true, enabled: true });
       expect(state.status).toBe('error');
-      expect(state.lastError).toContain('npm install -D reactive-md@0.12.2 react@^19 react-dom@^19');
+      expect(state.lastError).toContain('npm install -D @rhemlet/engine@0.12.2 react@^19 react-dom@^19');
     } finally {
       await manager.dispose();
     }
   });
 
   it('refuses to load extensions in Restricted Mode', async () => {
-    const root = await makeTempDir('rmd-proj-untrusted-');
-    const cacheDir = await makeTempDir('rmd-proj-cache-');
+    const root = await makeTempDir('rhm-proj-untrusted-');
+    const cacheDir = await makeTempDir('rhm-proj-cache-');
     await populateDiscountAndSciFiWorkspace(root);
 
     const manager = new ProjectManager({ cacheDir });
@@ -485,10 +490,10 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
   });
 
   it('discovers plugins + themes, exports offline interactive HTML, isolates roots, retains good build on conflict, and disables cleanly', async () => {
-    const rootA = await makeTempDir('rmd-proj-a-');
-    const rootB = await makeTempDir('rmd-proj-b-');
-    const cacheDir = await makeTempDir('rmd-proj-cache-');
-    const exportDir = await makeTempDir('rmd-proj-export-');
+    const rootA = await makeTempDir('rhm-proj-a-');
+    const rootB = await makeTempDir('rhm-proj-b-');
+    const cacheDir = await makeTempDir('rhm-proj-cache-');
+    const exportDir = await makeTempDir('rhm-proj-export-');
     linkProjectPackages(rootA);
     linkProjectPackages(rootB);
     await populateDiscountAndSciFiWorkspace(rootA);
@@ -522,7 +527,7 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
 
       // Verify projectRoot was NOT polluted with cache files.
       const rootAEntries = await readdir(rootA);
-      expect(rootAEntries.some((name) => name.includes('rmd-project-host') || name.includes('project-host-'))).toBe(false);
+      expect(rootAEntries.some((name) => name.includes('rhm-project-host') || name.includes('project-host-'))).toBe(false);
 
       // Verify capability summary reports discount-selector and sci-fi.
       const discountCap = activeA.capabilities.components.find((c) => c.name === 'discount-selector');
@@ -550,7 +555,7 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
       expect(exported.html).toContain('Selected rate: ');
       expect(exported.html).toContain('<span class="local-interpolation">15</span>');
       expect(exported.html).toContain('data-discount-static');
-      expect(exported.html).toContain('data-rmd-theme="sci-fi"');
+      expect(exported.html).toContain('data-rhm-theme="sci-fi"');
       expect(exported.html).toContain('sci-fi');
       expect(exported.state.parameters.rate).toBe(15);
 
@@ -614,14 +619,14 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
   }, 120_000);
 
   it('supports manual registration mode (extensionsEntry)', async () => {
-    const root = await makeTempDir('rmd-proj-manual-');
-    const cacheDir = await makeTempDir('rmd-proj-manual-cache-');
+    const root = await makeTempDir('rhm-proj-manual-');
+    const cacheDir = await makeTempDir('rhm-proj-manual-cache-');
     linkProjectPackages(root);
     await cp(path.join(DISCOUNT_FIXTURE_DIR, 'src'), path.join(root, 'src'), { recursive: true });
     await writeFile(
       path.join(root, 'extensions.ts'),
       [
-        `import { createReactHost } from 'reactive-md/react';`,
+        `import { createReactHost } from '@rhemlet/engine/react';`,
         `import { reactPreset } from './src/react.js';`,
         `export const host = createReactHost({ presets: ['default', reactPreset] });`,
         '',
@@ -653,8 +658,8 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
   }, 120_000);
 
   it('serializes cache cleanup with a new publication and keeps the new script', async () => {
-    const root = await makeTempDir('rmd-proj-reenable-');
-    const cacheDir = await makeTempDir('rmd-proj-cache-');
+    const root = await makeTempDir('rhm-proj-reenable-');
+    const cacheDir = await makeTempDir('rhm-proj-cache-');
     linkProjectPackages(root);
     const manager = new ProjectManager({ cacheDir });
     const config = { root, isTrusted: true, enabled: true };
@@ -678,14 +683,14 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
   }, 120_000);
 
   it('discards stale overlapping builds and prevents disabled workspaces from resurrecting (P2-7)', async () => {
-    const root = await makeTempDir('rmd-proj-race-');
-    const cacheDir = await makeTempDir('rmd-proj-race-cache-');
+    const root = await makeTempDir('rhm-proj-race-');
+    const cacheDir = await makeTempDir('rhm-proj-race-cache-');
     linkProjectPackages(root);
     await cp(path.join(DISCOUNT_FIXTURE_DIR, 'src'), path.join(root, 'src'), { recursive: true });
     await writeFile(
       path.join(root, 'entry-a.ts'),
       [
-        `import { createReactHost } from 'reactive-md/react';`,
+        `import { createReactHost } from '@rhemlet/engine/react';`,
         `import { reactPreset } from './src/react.js';`,
         `export const host = createReactHost({ presets: ['default', reactPreset] });`,
         '',
@@ -695,7 +700,7 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
     await writeFile(
       path.join(root, 'entry-b.ts'),
       [
-        `import { createReactHost } from 'reactive-md/react';`,
+        `import { createReactHost } from '@rhemlet/engine/react';`,
         `export const host = createReactHost({ presets: ['default'] });`,
         '',
       ].join('\n'),

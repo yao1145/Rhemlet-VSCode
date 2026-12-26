@@ -219,7 +219,7 @@ At $r = {{ formatNumber(driveRatio, 1) }}$:
 The fenced code blocks below illustrate syntax in plain documentation. Because they are inside code fences, tags such as `<slider>` and expressions such as `{{ fakeVariable }}` remain literal text and never trigger compiler diagnostics or create bindings.
 
 ```markdown
-<!-- ReactiveMD documentation snippet (inert inside fence) -->
+<!-- Rhemlet documentation snippet (inert inside fence) -->
 <slider bind="nonExistentVar" label="Fake Slider" initial="5" min="0" max="10">
 <computed name="ignoredValue" value="{{ doesNotExist * 2 }}">
 <macro name="example-macro" params="x">
@@ -244,7 +244,7 @@ def simulate_oscillator(m: float, k: float, c: float, x0: float, dt: float = 0.0
 ~~~
 
 ```typescript
-// Literal ReactiveMD syntax inside a TypeScript block must not be highlighted as live tags.
+// Literal Rhemlet syntax inside a TypeScript block must not be highlighted as live tags.
 const snippet = `<number bind="ghost" initial="42"> {{ ghost + missingRef }}`;
 const nested = `<dataset name="fake" key="id" types="string"></dataset>`;
 ```

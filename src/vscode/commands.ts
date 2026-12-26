@@ -1,5 +1,5 @@
 /**
- * Registers all ReactiveMD VS Code commands declared in `package.json`.
+ * Registers all Rhemlet VS Code commands declared in `package.json`.
  */
 
 import * as path from 'node:path';
@@ -28,21 +28,21 @@ import type {
 import {
   DEFAULT_HOST_CONFIG_KEY,
   type DocumentAnalysisOutcome,
-  type ReactiveMdLanguageService,
+  type RhemletLanguageService,
 } from '../service/language-service';
 import {
   buildWorkspaceProjectConfig,
-  readReactiveMdConfig,
+  readRhemletConfig,
   resolveWorkspaceRoot,
   toWorkerRuntimeOptions,
-  type ReactiveMdConfig,
+  type RhemletConfig,
 } from './config';
 import {
   computePreviewRenderState,
   type PreviewManager,
   type PreviewSnapshotInput,
 } from './preview-manager';
-import { isReactiveMdDocument, syncDiagnostics } from './providers';
+import { isRhemletDocument, syncDiagnostics } from './providers';
 
 export interface PublishAnalysisTarget {
   readonly diagnostics: vscode.DiagnosticCollection;
@@ -90,7 +90,7 @@ export function publishWorkspaceConfigOutcomes(
 ): void {
   const openByUri = new Map<string, vscode.TextDocument>();
   for (const doc of vscode.workspace.textDocuments) {
-    if (isReactiveMdDocument(doc)) {
+    if (isRhemletDocument(doc)) {
       openByUri.set(doc.uri.toString(), doc);
     }
   }
@@ -117,13 +117,13 @@ interface LockedExportSnapshot {
   readonly doc: DocumentIdentity;
   readonly workspaceRoot?: string;
   readonly projectHost?: ExportProjectHost;
-  readonly cfg: ReactiveMdConfig;
+  readonly cfg: RhemletConfig;
   readonly title: string;
 }
 
 export interface CommandDependencies {
   readonly context: vscode.ExtensionContext;
-  readonly languageService: ReactiveMdLanguageService;
+  readonly languageService: RhemletLanguageService;
   readonly projectManager: ProjectManager;
   readonly previewManager: PreviewManager;
   readonly diagnostics: vscode.DiagnosticCollection;
@@ -131,9 +131,9 @@ export interface CommandDependencies {
   readonly onProjectConfigChanged?: (root: string, state: WorkspaceProjectState) => void;
 }
 
-function getActiveReactiveMdDocument(): vscode.TextDocument | undefined {
+function getActiveRhemletDocument(): vscode.TextDocument | undefined {
   const doc = vscode.window.activeTextEditor?.document;
-  if (isReactiveMdDocument(doc)) return doc;
+  if (isRhemletDocument(doc)) return doc;
 
   const activeInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
   const uri = (activeInput as { uri?: vscode.Uri } | undefined)?.uri;
@@ -141,14 +141,14 @@ function getActiveReactiveMdDocument(): vscode.TextDocument | undefined {
   const uriString = uri.toString();
   return vscode.workspace.textDocuments.find(
     (candidate) =>
-      isReactiveMdDocument(candidate) && candidate.uri.toString() === uriString,
+      isRhemletDocument(candidate) && candidate.uri.toString() === uriString,
   );
 }
 
 function getBaseFileName(document: vscode.TextDocument): string {
   if (document.uri.scheme === 'file') {
     const raw = path.basename(document.uri.fsPath);
-    if (raw.endsWith('.reactive.md')) return raw.slice(0, -'.reactive.md'.length);
+    if (raw.endsWith('.rmd')) return raw.slice(0, -'.rmd'.length);
     return raw.replace(/\.[^.]+$/, '') || 'document';
   }
   return 'untitled';
@@ -210,7 +210,7 @@ async function resolveTargetWorkspaceFolder(): Promise<vscode.WorkspaceFolder | 
       description: folder.uri.fsPath,
       folder,
     })),
-    { placeHolder: 'Select workspace folder for ReactiveMD project extensions' },
+    { placeHolder: 'Select workspace folder for Rhemlet project extensions' },
   );
   return picked?.folder;
 }
@@ -219,7 +219,7 @@ export async function ensureDocumentAnalyzed(
   deps: CommandDependencies,
   document: vscode.TextDocument,
 ): Promise<DocumentAnalysisOutcome> {
-  const cfg = readReactiveMdConfig(document.uri);
+  const cfg = readRhemletConfig(document.uri);
   const workspaceRoot = resolveWorkspaceRoot(document.uri);
   const uriString = document.uri.toString();
   const existing = deps.languageService.getDocument(uriString);
@@ -254,7 +254,7 @@ async function captureLockedExportSnapshot(
   deps: CommandDependencies,
   document: vscode.TextDocument,
 ): Promise<{ ok: true; locked: LockedExportSnapshot } | { ok: false; error: string }> {
-  const cfg = readReactiveMdConfig(document.uri);
+  const cfg = readRhemletConfig(document.uri);
   const workspaceRoot = resolveWorkspaceRoot(document.uri);
   const uriString = document.uri.toString();
   const existing = deps.languageService.getDocument(uriString);
@@ -328,7 +328,7 @@ async function resolveExportBaseDir(
     canSelectFolders: true,
     canSelectMany: false,
     openLabel: 'Select Asset Base Folder',
-    title: 'Select base directory for local assets in untitled ReactiveMD document',
+    title: 'Select base directory for local assets in untitled Rhemlet document',
   });
   if (!picked || picked.length === 0) {
     return { cancelled: true };
@@ -358,7 +358,7 @@ async function resolveExportState(
   if (!previewOpen) {
     if (locked.cfg.exportDefaultStateSource === 'preview') {
       void vscode.window.showInformationMessage(
-        'ReactiveMD preview is not open; exporting with document initial values.',
+        'Rhemlet preview is not open; exporting with document initial values.',
       );
     }
     return { cancelled: false, stateSource: 'initial' };
@@ -369,7 +369,7 @@ async function resolveExportState(
       ? [
           {
             label: 'Current Preview Values',
-            description: 'Default (from reactiveMd.export.defaultStateSource)',
+            description: 'Default (from rhemlet.export.defaultStateSource)',
             value: 'preview',
           },
           {
@@ -381,7 +381,7 @@ async function resolveExportState(
       : [
           {
             label: 'Document Initial Values',
-            description: 'Default (from reactiveMd.export.defaultStateSource)',
+            description: 'Default (from rhemlet.export.defaultStateSource)',
             value: 'initial',
           },
           {
@@ -464,15 +464,15 @@ async function resolveExportState(
 }
 
 async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): Promise<void> {
-  const document = getActiveReactiveMdDocument();
+  const document = getActiveRhemletDocument();
   if (!document) {
-    void vscode.window.showErrorMessage('Open a ReactiveMD (.reactive.md) document to export.');
+    void vscode.window.showErrorMessage('Open a Rhemlet (.rmd) document to export.');
     return;
   }
 
   const lockedResult = await captureLockedExportSnapshot(deps, document);
   if (!lockedResult.ok) {
-    void vscode.window.showErrorMessage(`ReactiveMD export failed: ${lockedResult.error}`);
+    void vscode.window.showErrorMessage(`Rhemlet export failed: ${lockedResult.error}`);
     return;
   }
   const locked = lockedResult.locked;
@@ -483,7 +483,7 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
   const stateChoice = await resolveExportState(deps, locked);
   if (stateChoice.cancelled) return;
   if ('error' in stateChoice) {
-    void vscode.window.showErrorMessage(`ReactiveMD export failed: ${stateChoice.error}`);
+    void vscode.window.showErrorMessage(`Rhemlet export failed: ${stateChoice.error}`);
     return;
   }
 
@@ -532,7 +532,7 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
         deps.outputChannel.appendLine(`  - ${asset.url} (${asset.reason}): ${asset.message}`);
       }
       void vscode.window.showWarningMessage(
-        `Exported HTML, but ${result.rejectedAssets.length} local asset(s) were skipped. See ReactiveMD output channel for details.`,
+        `Exported HTML, but ${result.rejectedAssets.length} local asset(s) were skipped. See Rhemlet output channel for details.`,
       );
     }
 
@@ -546,7 +546,7 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.outputChannel.appendLine(`[export error] ${message}`);
-    void vscode.window.showErrorMessage(`ReactiveMD ${mode} HTML export failed: ${message}`);
+    void vscode.window.showErrorMessage(`Rhemlet ${mode} HTML export failed: ${message}`);
   }
 }
 
@@ -583,9 +583,9 @@ async function runOpenPreview(
   deps: CommandDependencies,
   viewColumn: vscode.ViewColumn,
 ): Promise<void> {
-  const document = getActiveReactiveMdDocument();
+  const document = getActiveRhemletDocument();
   if (!document) {
-    void vscode.window.showErrorMessage('Open a ReactiveMD (.reactive.md) document to preview.');
+    void vscode.window.showErrorMessage('Open a Rhemlet (.rmd) document to preview.');
     return;
   }
 
@@ -628,22 +628,22 @@ async function runImportDataset(deps: CommandDependencies): Promise<void> {
   }
 
   const doc = await vscode.workspace.openTextDocument({
-    language: 'reactive-md',
+    language: 'rhemlet',
     content: result.payload.source,
   });
   await vscode.window.showTextDocument(doc, vscode.ViewColumn.Active);
 }
 
 async function runExportPdf(deps: CommandDependencies): Promise<void> {
-  const document = getActiveReactiveMdDocument();
+  const document = getActiveRhemletDocument();
   if (!document) {
-    void vscode.window.showErrorMessage('Open a ReactiveMD (.reactive.md) document to export PDF.');
+    void vscode.window.showErrorMessage('Open a Rhemlet (.rmd) document to export PDF.');
     return;
   }
 
   const lockedResult = await captureLockedExportSnapshot(deps, document);
   if (!lockedResult.ok) {
-    void vscode.window.showErrorMessage(`ReactiveMD PDF export failed: ${lockedResult.error}`);
+    void vscode.window.showErrorMessage(`Rhemlet PDF export failed: ${lockedResult.error}`);
     return;
   }
   const locked = lockedResult.locked;
@@ -653,7 +653,7 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
 
   if (locked.cfg.pdfExecutableBlockedByTrust) {
     deps.outputChannel.appendLine(
-      '[pdf] Custom reactiveMd.pdf.executablePath ignored because this workspace is in Restricted Mode.',
+      '[pdf] Custom rhemlet.pdf.executablePath ignored because this workspace is in Restricted Mode.',
     );
   }
 
@@ -688,7 +688,7 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
   const stateChoice = await resolveExportState(deps, locked);
   if (stateChoice.cancelled) return;
   if ('error' in stateChoice) {
-    void vscode.window.showErrorMessage(`ReactiveMD PDF export failed: ${stateChoice.error}`);
+    void vscode.window.showErrorMessage(`Rhemlet PDF export failed: ${stateChoice.error}`);
     return;
   }
 
@@ -738,7 +738,7 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
         deps.outputChannel.appendLine(`[pdf warning] [${warn.code}] ${warn.message}`);
       }
       void vscode.window.showWarningMessage(
-        `PDF exported with ${imageWarnings.length} image decode warning(s). See ReactiveMD output channel for details.`,
+        `PDF exported with ${imageWarnings.length} image decode warning(s). See Rhemlet output channel for details.`,
       );
     }
 
@@ -752,7 +752,7 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.outputChannel.appendLine(`[pdf error] ${message}`);
-    void vscode.window.showErrorMessage(`ReactiveMD PDF export failed: ${message}`);
+    void vscode.window.showErrorMessage(`Rhemlet PDF export failed: ${message}`);
   }
 }
 
@@ -776,7 +776,7 @@ async function applyProjectStateToServices(
 async function runEnableProjectExtensions(deps: CommandDependencies): Promise<void> {
   if (vscode.workspace.isTrusted !== true) {
     void vscode.window.showErrorMessage(
-      'Project extensions are disabled in Restricted Mode. Trust this workspace to enable ReactiveMD project extensions.',
+      'Project extensions are disabled in Restricted Mode. Trust this workspace to enable Rhemlet project extensions.',
     );
     return;
   }
@@ -787,7 +787,7 @@ async function runEnableProjectExtensions(deps: CommandDependencies): Promise<vo
     return;
   }
 
-  const wsConfig = vscode.workspace.getConfiguration('reactiveMd', folder.uri);
+  const wsConfig = vscode.workspace.getConfiguration('rhemlet', folder.uri);
   await wsConfig.update('projectExtensions.enabled', true, vscode.ConfigurationTarget.WorkspaceFolder);
 
   const projectConfig = buildWorkspaceProjectConfig(folder);
@@ -800,11 +800,11 @@ async function runEnableProjectExtensions(deps: CommandDependencies): Promise<vo
 
   if (state.hasError) {
     void vscode.window.showWarningMessage(
-      `ReactiveMD project extensions enabled with errors: ${state.lastError ?? 'see output channel'}`,
+      `Rhemlet project extensions enabled with errors: ${state.lastError ?? 'see output channel'}`,
     );
   } else {
     void vscode.window.showInformationMessage(
-      `Enabled ReactiveMD project extensions for ${folder.name}.`,
+      `Enabled Rhemlet project extensions for ${folder.name}.`,
     );
   }
 }
@@ -816,14 +816,14 @@ async function runDisableProjectExtensions(deps: CommandDependencies): Promise<v
     return;
   }
 
-  const wsConfig = vscode.workspace.getConfiguration('reactiveMd', folder.uri);
+  const wsConfig = vscode.workspace.getConfiguration('rhemlet', folder.uri);
   await wsConfig.update('projectExtensions.enabled', false, vscode.ConfigurationTarget.WorkspaceFolder);
 
   const state = await deps.projectManager.disable(folder.uri.fsPath);
   await applyProjectStateToServices(deps, folder.uri.fsPath, state);
 
   void vscode.window.showInformationMessage(
-    `Disabled ReactiveMD project extensions for ${folder.name}.`,
+    `Disabled Rhemlet project extensions for ${folder.name}.`,
   );
 }
 
@@ -846,22 +846,22 @@ async function runReloadProjectExtensions(deps: CommandDependencies): Promise<vo
 
   if (state.hasError) {
     void vscode.window.showErrorMessage(
-      `Failed to reload ReactiveMD project extensions: ${state.lastError ?? 'see output channel'}`,
+      `Failed to reload Rhemlet project extensions: ${state.lastError ?? 'see output channel'}`,
     );
   } else {
     void vscode.window.showInformationMessage(
-      `Reloaded ReactiveMD project extensions for ${folder.name}.`,
+      `Reloaded Rhemlet project extensions for ${folder.name}.`,
     );
   }
 }
 
 async function runShowRuntimeInfo(deps: CommandDependencies): Promise<void> {
-  const activeDoc = getActiveReactiveMdDocument();
+  const activeDoc = getActiveRhemletDocument();
   const stats = await deps.languageService.getStats(activeDoc?.uri.toString());
-  const cfg = readReactiveMdConfig(activeDoc?.uri);
+  const cfg = readRhemletConfig(activeDoc?.uri);
 
   const lines: string[] = [
-    '=== ReactiveMD Runtime Info ===',
+    '=== Rhemlet Runtime Info ===',
     `Workspace Trusted: ${cfg.isTrusted}`,
     `Configured Backend: ${cfg.compilerBackend}`,
     `Resolved Backend: ${stats.backend}`,
@@ -895,34 +895,34 @@ async function runShowRuntimeInfo(deps: CommandDependencies): Promise<void> {
 
 export function registerCommands(deps: CommandDependencies): void {
   deps.context.subscriptions.push(
-    vscode.commands.registerCommand('reactiveMd.openPreviewToSide', () =>
+    vscode.commands.registerCommand('rhemlet.openPreviewToSide', () =>
       runOpenPreview(deps, vscode.ViewColumn.Beside),
     ),
-    vscode.commands.registerCommand('reactiveMd.openPreview', () =>
+    vscode.commands.registerCommand('rhemlet.openPreview', () =>
       runOpenPreview(deps, vscode.ViewColumn.Active),
     ),
-    vscode.commands.registerCommand('reactiveMd.importDataset', () =>
+    vscode.commands.registerCommand('rhemlet.importDataset', () =>
       runImportDataset(deps),
     ),
-    vscode.commands.registerCommand('reactiveMd.exportInteractiveHtml', () =>
+    vscode.commands.registerCommand('rhemlet.exportInteractiveHtml', () =>
       runHtmlExport(deps, 'interactive'),
     ),
-    vscode.commands.registerCommand('reactiveMd.exportStaticHtml', () =>
+    vscode.commands.registerCommand('rhemlet.exportStaticHtml', () =>
       runHtmlExport(deps, 'static'),
     ),
-    vscode.commands.registerCommand('reactiveMd.exportPdf', () =>
+    vscode.commands.registerCommand('rhemlet.exportPdf', () =>
       runExportPdf(deps),
     ),
-    vscode.commands.registerCommand('reactiveMd.enableProjectExtensions', () =>
+    vscode.commands.registerCommand('rhemlet.enableProjectExtensions', () =>
       runEnableProjectExtensions(deps),
     ),
-    vscode.commands.registerCommand('reactiveMd.disableProjectExtensions', () =>
+    vscode.commands.registerCommand('rhemlet.disableProjectExtensions', () =>
       runDisableProjectExtensions(deps),
     ),
-    vscode.commands.registerCommand('reactiveMd.reloadProjectExtensions', () =>
+    vscode.commands.registerCommand('rhemlet.reloadProjectExtensions', () =>
       runReloadProjectExtensions(deps),
     ),
-    vscode.commands.registerCommand('reactiveMd.showRuntimeInfo', () =>
+    vscode.commands.registerCommand('rhemlet.showRuntimeInfo', () =>
       runShowRuntimeInfo(deps),
     ),
   );

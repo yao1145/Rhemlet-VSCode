@@ -1,24 +1,30 @@
 /**
- * Direct VS Code language providers for `reactive-md` documents (supporting
- * both `file` and `untitled` schemes) backed by `ReactiveMdLanguageService`.
+ * Direct VS Code language providers for `rhemlet` documents (supporting
+ * both `file` and `untitled` schemes) backed by `RhemletLanguageService`.
  */
 
 import * as vscode from 'vscode';
-import type { AuthorCompletionWithFunctions } from 'reactive-md/authoring';
+import type { AuthorCompletionWithFunctions } from '@rhemlet/engine/authoring';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
 import type { SourceRange } from '../core/position';
-import type { ReactiveMdLanguageService } from '../service/language-service';
-import { readReactiveMdConfig, resolveWorkspaceRoot, toWorkerRuntimeOptions } from './config';
+import type { RhemletLanguageService } from '../service/language-service';
+import { readRhemletConfig, resolveWorkspaceRoot, toWorkerRuntimeOptions } from './config';
 
-export const REACTIVE_MD_LANGUAGE_ID = 'reactive-md';
-export const REACTIVE_MD_CUSTOM_EDITOR_VIEW_TYPE = 'reactiveMd.editor';
+export const RHEMLET_LANGUAGE_ID = 'rhemlet';
+export const RHEMLET_CUSTOM_EDITOR_VIEW_TYPE = 'rhemlet.editor';
 
-export const REACTIVE_MD_SELECTOR: vscode.DocumentSelector = [
-  { language: REACTIVE_MD_LANGUAGE_ID },
+export const RHEMLET_SELECTOR: vscode.DocumentSelector = [
+  { language: RHEMLET_LANGUAGE_ID },
 ];
 
-export function isReactiveMdDocument(doc: vscode.TextDocument | undefined): doc is vscode.TextDocument {
-  return doc !== undefined && doc.languageId === REACTIVE_MD_LANGUAGE_ID;
+export function isRhemletDocument(doc: vscode.TextDocument | undefined): doc is vscode.TextDocument {
+  if (doc === undefined) return false;
+  if (doc.languageId === RHEMLET_LANGUAGE_ID) return true;
+  const candidate =
+    typeof doc.fileName === 'string' && doc.fileName.length > 0
+      ? doc.fileName
+      : doc.uri?.path ?? '';
+  return candidate.toLowerCase().endsWith('.rmd');
 }
 
 export function sourceRangeToVsCodeRange(
@@ -65,7 +71,7 @@ function mapSymbolKind(kind: 'binding' | 'macro' | 'function' | 'heading'): vsco
 }
 
 /**
- * Sync normalized ReactiveMD diagnostics into a VS Code DiagnosticCollection
+ * Sync normalized Rhemlet diagnostics into a VS Code DiagnosticCollection
  * using exact UTF-16 offset mapping and macro related-range chains.
  */
 export function syncDiagnostics(
@@ -88,7 +94,7 @@ export function syncDiagnostics(
       diag.message,
       severity,
     );
-    item.source = 'ReactiveMD';
+    item.source = 'Rhemlet';
     item.code = diag.code;
 
     if (diag.relatedInformation.length > 0) {
@@ -114,11 +120,11 @@ export function clearDiagnostics(
 }
 
 export function createCompletionProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.CompletionItemProvider {
   return {
     async provideCompletionItems(document, position, token) {
-      const cfg = readReactiveMdConfig(document.uri);
+      const cfg = readRhemletConfig(document.uri);
       const workspaceRoot = resolveWorkspaceRoot(document.uri);
       const offset = document.offsetAt(position);
       const items = await languageService.getCompletions(
@@ -157,11 +163,11 @@ export function createCompletionProvider(
 }
 
 export function createHoverProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.HoverProvider {
   return {
     provideHover(document, position) {
-      const cfg = readReactiveMdConfig(document.uri);
+      const cfg = readRhemletConfig(document.uri);
       const hover = languageService.getHover(
         document.uri.toString(),
         document.offsetAt(position),
@@ -192,7 +198,7 @@ export function createHoverProvider(
 }
 
 export function createSignatureHelpProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.SignatureHelpProvider {
   return {
     provideSignatureHelp(document, position) {
@@ -224,7 +230,7 @@ export function createSignatureHelpProvider(
 }
 
 export function createDefinitionProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.DefinitionProvider {
   return {
     provideDefinition(document, position) {
@@ -242,7 +248,7 @@ export function createDefinitionProvider(
 }
 
 export function createReferenceProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.ReferenceProvider {
   return {
     provideReferences(document, position, context) {
@@ -260,7 +266,7 @@ export function createReferenceProvider(
 }
 
 export function createRenameProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.RenameProvider {
   return {
     prepareRename(document, position) {
@@ -278,7 +284,7 @@ export function createRenameProvider(
     },
     async provideRenameEdits(document, position, newName, token) {
       const startVersion = document.version;
-      const cfg = readReactiveMdConfig(document.uri);
+      const cfg = readRhemletConfig(document.uri);
       const workspaceRoot = resolveWorkspaceRoot(document.uri);
       const result = await languageService.rename(
         document.uri.toString(),
@@ -310,7 +316,7 @@ export function createRenameProvider(
 }
 
 export function createCodeActionProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.CodeActionProvider {
   return {
     provideCodeActions(document, range, context) {
@@ -362,13 +368,13 @@ export function createCodeActionProvider(
 }
 
 export function createFormattingProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.DocumentFormattingEditProvider {
   return {
     async provideDocumentFormattingEdits(document, _options, token) {
       const startVersion = document.version;
       const source = document.getText();
-      const cfg = readReactiveMdConfig(document.uri);
+      const cfg = readRhemletConfig(document.uri);
       const workspaceRoot = resolveWorkspaceRoot(document.uri);
 
       const result = await languageService.formatDocument(
@@ -395,7 +401,7 @@ export function createFormattingProvider(
 }
 
 export function createDocumentSymbolProvider(
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): vscode.DocumentSymbolProvider {
   return {
     provideDocumentSymbols(document) {
@@ -420,11 +426,11 @@ export function createDocumentSymbolProvider(
 
 export function registerLanguageProviders(
   context: vscode.ExtensionContext,
-  languageService: ReactiveMdLanguageService,
+  languageService: RhemletLanguageService,
 ): void {
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createCompletionProvider(languageService),
       '<',
       ' ',
@@ -432,38 +438,38 @@ export function registerLanguageProviders(
       '{',
     ),
     vscode.languages.registerHoverProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createHoverProvider(languageService),
     ),
     vscode.languages.registerSignatureHelpProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createSignatureHelpProvider(languageService),
       '(',
       ',',
     ),
     vscode.languages.registerDefinitionProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createDefinitionProvider(languageService),
     ),
     vscode.languages.registerReferenceProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createReferenceProvider(languageService),
     ),
     vscode.languages.registerRenameProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createRenameProvider(languageService),
     ),
     vscode.languages.registerCodeActionsProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createCodeActionProvider(languageService),
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
     ),
     vscode.languages.registerDocumentFormattingEditProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createFormattingProvider(languageService),
     ),
     vscode.languages.registerDocumentSymbolProvider(
-      REACTIVE_MD_SELECTOR,
+      RHEMLET_SELECTOR,
       createDocumentSymbolProvider(languageService),
     ),
   );

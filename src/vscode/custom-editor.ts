@@ -1,6 +1,6 @@
 /**
- * Registers ReactiveMD's live interactive preview as a native custom editor
- * (`reactiveMd.editor`) so it appears in the editor type selector and
+ * Registers Rhemlet's live interactive preview as a native custom editor
+ * (`rhemlet.editor`) so it appears in the editor type selector and
  * "Reopen Editor With..." menus without changing default editor priority.
  */
 
@@ -10,17 +10,17 @@ import {
   getPreviewSnapshotInput,
   type CommandDependencies,
 } from './commands';
-import { REACTIVE_MD_CUSTOM_EDITOR_VIEW_TYPE } from './providers';
+import { RHEMLET_CUSTOM_EDITOR_VIEW_TYPE } from './providers';
 
-export const REACTIVE_MD_CUSTOM_EDITOR_CONTEXT_KEY = 'reactiveMd.customEditorActive';
+export const RHEMLET_CUSTOM_EDITOR_CONTEXT_KEY = 'rhemlet.customEditorActive';
 
-function isReactiveMdCustomEditorTabActive(): boolean {
+function isRhemletCustomEditorTabActive(): boolean {
   const activeInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
   const viewType = (activeInput as { viewType?: unknown } | undefined)?.viewType;
-  return viewType === REACTIVE_MD_CUSTOM_EDITOR_VIEW_TYPE;
+  return viewType === RHEMLET_CUSTOM_EDITOR_VIEW_TYPE;
 }
 
-class ReactiveMdCustomEditorProvider implements vscode.CustomTextEditorProvider {
+class RhemletCustomEditorProvider implements vscode.CustomTextEditorProvider {
   constructor(private readonly deps: CommandDependencies) {}
 
   resolveCustomTextEditor(
@@ -52,18 +52,18 @@ class ReactiveMdCustomEditorProvider implements vscode.CustomTextEditorProvider 
 
     void vscode.commands.executeCommand(
       'setContext',
-      REACTIVE_MD_CUSTOM_EDITOR_CONTEXT_KEY,
+      RHEMLET_CUSTOM_EDITOR_CONTEXT_KEY,
       true,
     );
   }
 }
 
-export function registerReactiveMdCustomEditor(deps: CommandDependencies): void {
-  const provider = new ReactiveMdCustomEditorProvider(deps);
+export function registerRhemletCustomEditor(deps: CommandDependencies): void {
+  const provider = new RhemletCustomEditorProvider(deps);
 
   deps.context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(
-      REACTIVE_MD_CUSTOM_EDITOR_VIEW_TYPE,
+      RHEMLET_CUSTOM_EDITOR_VIEW_TYPE,
       provider,
       {
         webviewOptions: {
@@ -76,8 +76,8 @@ export function registerReactiveMdCustomEditor(deps: CommandDependencies): void 
   const updateActiveContext = () => {
     void vscode.commands.executeCommand(
       'setContext',
-      REACTIVE_MD_CUSTOM_EDITOR_CONTEXT_KEY,
-      isReactiveMdCustomEditorTabActive(),
+      RHEMLET_CUSTOM_EDITOR_CONTEXT_KEY,
+      isRhemletCustomEditorTabActive(),
     );
   };
 

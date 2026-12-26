@@ -1,5 +1,5 @@
 /**
- * Node `worker_threads` entry and pure in-process message handler for ReactiveMD
+ * Node `worker_threads` entry and pure in-process message handler for Rhemlet
  * incremental compilation, authoring analysis, completion, formatting, rename,
  * and dataset import.
  *
@@ -21,7 +21,7 @@ import {
   type Diagnostic,
   type LocalCompileOptions,
   type LocalField,
-} from 'reactive-md/authoring';
+} from '@rhemlet/engine/authoring';
 
 export type LocalDocument = NonNullable<
   NonNullable<Parameters<typeof analyzeLocalSource>[2]>['document']
@@ -30,7 +30,7 @@ import {
   createCompilerV2CompileSession,
   createLocalCompileSession,
   type LocalCompileSession,
-} from 'reactive-md/compiler/session';
+} from '@rhemlet/engine/compiler/session';
 import { mergeDiagnostics, type UnifiedDiagnostic } from '../core/diagnostics';
 import {
   isDocumentIdentity,

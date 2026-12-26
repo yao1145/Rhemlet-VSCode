@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pure Node ESM VSIX archive inspector for ReactiveMD-VSCode.
+ * Pure Node ESM VSIX archive inspector for Rhemlet-VSCode.
  *
  * Parses the ZIP central directory directly using Node built-ins (`node:fs`,
  * `node:zlib`) with zero external dependencies, verifying size, required
@@ -27,13 +27,13 @@ const REQUIRED_EXTENSION_FILES = [
   ['LICENSE', 'LICENSE.txt', 'license.txt'],
   ['THIRD_PARTY_NOTICES.md'],
   ['language-configuration.json'],
-  ['syntaxes/reactive-md.tmLanguage.json'],
+  ['syntaxes/rhemlet.tmLanguage.json'],
   ['media/icon.png'],
   ['media/preview-light.svg'],
   ['media/preview-dark.svg'],
   ['dist/extension.cjs'],
   ['dist/worker/analysis-worker.mjs'],
-  ['dist/worker/reactive-md-compiler-v3.wasm'],
+  ['dist/worker/rhemlet-compiler-v3.wasm'],
   ['dist/webview/preview.js'],
   ['dist/webview/preview.css'],
   ['dist/assets/standalone.js'],

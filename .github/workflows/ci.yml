@@ -33,21 +33,21 @@ jobs:
           set -euo pipefail
           PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
           ENGINE_VERSION=$(node -e '
-            const spec = require("./package.json").devDependencies?.["reactive-md"] || "";
-            const m = spec.match(/vendor\/reactive-md-(.+)-[0-9a-f]{12}\.tgz$/);
-            process.stdout.write(m ? m[1] : require("reactive-md/package.json").version);
+            const spec = require("./package.json").devDependencies?.["@rhemlet/engine"] || "";
+            const m = spec.match(/vendor\/rhemlet-engine-(.+)-[0-9a-f]{12}\.tgz$/);
+            process.stdout.write(m ? m[1] : require("@rhemlet/engine/package.json").version);
           ')
           ENGINE_TAG="v$ENGINE_VERSION"
-          if [ ! -d "$PARENT_DIR/ReactiveMD" ]; then
-            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD" \
-              || git clone --depth 1 https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
+          if [ ! -d "$PARENT_DIR/Rhemlet" ]; then
+            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/Rhemlet.git "$PARENT_DIR/Rhemlet" \
+              || git clone --depth 1 https://github.com/yao1145/Rhemlet.git "$PARENT_DIR/Rhemlet"
           fi
-          if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
-            git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"
+          if [ ! -d "$PARENT_DIR/Rhemlet-Market" ]; then
+            git clone --depth 1 https://github.com/yao1145/Rhemlet-Market.git "$PARENT_DIR/Rhemlet-Market"
           fi
-          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector/src"
-          test -f "$PARENT_DIR/ReactiveMD/examples/local/structured-samples.reactive.md"
-          test -d "$PARENT_DIR/RMD-Market/theme/sci-fi"
+          test -d "$PARENT_DIR/Rhemlet/examples/p4-discount-selector/src"
+          test -f "$PARENT_DIR/Rhemlet/examples/local/structured-samples.rmd"
+          test -d "$PARENT_DIR/Rhemlet-Market/theme/sci-fi"
           mkdir -p "$PARENT_DIR/artifacts"
 
       - name: Install Playwright Chromium and system dependencies
@@ -69,11 +69,11 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          node scripts/check-vsix.mjs "reactive-md-vscode-$VERSION.vsix"
+          node scripts/check-vsix.mjs "rhemlet-vscode-$VERSION.vsix"
 
       - name: Run unpacked VSIX E2E checks
         shell: bash
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          node scripts/verify-vsix-e2e.mjs "reactive-md-vscode-$VERSION.vsix"
+          node scripts/verify-vsix-e2e.mjs "rhemlet-vscode-$VERSION.vsix"

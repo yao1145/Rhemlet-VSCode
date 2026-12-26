@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { compileLocal, createLocalRuntime } from 'reactive-md';
-import { renderLocalStaticDocument } from 'reactive-md/react/server';
+import { compileLocal, createLocalRuntime } from '@rhemlet/engine';
+import { renderLocalStaticDocument } from '@rhemlet/engine/react/server';
 import {
   PreviewController,
   createAssetResolvers,
@@ -18,18 +18,23 @@ import type { DocumentIdentity, RenderSnapshotMessage } from '../src/core/protoc
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, '..');
+function resolveSiblingRepo(candidates: readonly string[]): string {
+  for (const name of candidates) {
+    const candidate = path.resolve(repoRoot, '..', name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return path.resolve(repoRoot, '..', candidates[0]);
+}
 const samplesPath = path.resolve(
-  repoRoot,
-  '..',
-  'ReactiveMD',
+  resolveSiblingRepo(['Rhemlet', 'ReactiveMD']),
   'examples',
   'local',
-  'structured-samples.reactive.md',
+  'structured-samples.rmd',
 );
 
 function makeDocIdentity(overrides: Partial<DocumentIdentity> = {}): DocumentIdentity {
   return {
-    uri: 'file:///workspace/sample.reactive.md',
+    uri: 'file:///workspace/sample.rmd',
     openInstanceId: 'open-1',
     revision: 1,
     configKey: 'default',
@@ -59,7 +64,7 @@ describe('PreviewController & structured-samples evaluation', () => {
     ['structuredClone', (doc: unknown) => structuredClone(doc)],
     ['JSON round-trip', (doc: unknown) => JSON.parse(JSON.stringify(doc))],
   ])(
-    'evaluates structured-samples.reactive.md accurately after %s',
+    'evaluates structured-samples.rmd accurately after %s',
     (_label, roundTrip) => {
       const source = readFileSync(samplesPath, 'utf8');
       const compiled = compileLocal(source);
@@ -69,7 +74,7 @@ describe('PreviewController & structured-samples evaluation', () => {
       const transferred = roundTrip(compiled.document);
       const controller = new PreviewController();
       try {
-        const docId = makeDocIdentity({ uri: 'file:///workspace/structured-samples.reactive.md' });
+        const docId = makeDocIdentity({ uri: 'file:///workspace/structured-samples.rmd' });
         const state = controller.applyRenderSnapshot(makeSnapshot(docId, source, transferred));
         const runtime = state.runtime;
         expect(runtime).not.toBeNull();
@@ -172,7 +177,7 @@ describe('PreviewController & structured-samples evaluation', () => {
     const controller = new PreviewController();
     try {
       // Explicit recovered state
-      const doc1 = makeDocIdentity({ uri: 'file:///workspace/recovered.reactive.md', revision: 1 });
+      const doc1 = makeDocIdentity({ uri: 'file:///workspace/recovered.rmd', revision: 1 });
       const s1 = controller.applyRenderSnapshot(
         makeSnapshot(doc1, brokenSource, structuredClone(tolerantCompiled.document), {
           renderState: 'recovered',
@@ -191,7 +196,7 @@ describe('PreviewController & structured-samples evaluation', () => {
     // No previous valid preview + stale-previous + valid tolerant AST -> renders as recovered
     const controller2 = new PreviewController();
     try {
-      const doc1 = makeDocIdentity({ uri: 'file:///workspace/fresh-broken.reactive.md', revision: 1 });
+      const doc1 = makeDocIdentity({ uri: 'file:///workspace/fresh-broken.rmd', revision: 1 });
       const s1 = controller2.applyRenderSnapshot(
         makeSnapshot(doc1, brokenSource, structuredClone(tolerantCompiled.document), {
           renderState: 'stale-previous',
@@ -274,7 +279,7 @@ describe('PreviewController & structured-samples evaluation', () => {
 
   it('captures exact DocumentIdentity, parameters, stateFile, and macroState', () => {
     const macroSource = [
-      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<!-- rhemlet: local-draft-4 + macros -->',
       '<number bind="base" label="Base" initial="3">',
       '<use macro="doubler" amount="{{ base }}">',
       '<macro name="doubler" params="amount">',
@@ -290,7 +295,7 @@ describe('PreviewController & structured-samples evaluation', () => {
     const controller = new PreviewController();
     try {
       const docId = makeDocIdentity({
-        uri: 'file:///workspace/macro-demo.reactive.md',
+        uri: 'file:///workspace/macro-demo.rmd',
         openInstanceId: 'inst-macro',
         revision: 7,
         configKey: 'cfg-macro',
@@ -313,11 +318,11 @@ describe('PreviewController & structured-samples evaluation', () => {
       expect(snapshotMsg?.doc).toEqual(docId);
       expect(snapshotMsg?.state.parameters).toEqual({ base: 9 });
       expect(snapshotMsg?.state.stateFile).toMatchObject({
-        format: 'reactive-md-state/v1',
+        format: 'rhemlet-state/v1',
         parameters: { base: 9 },
       });
       expect(snapshotMsg?.state.macroState).toMatchObject({
-        format: 'reactive-md-macro-state/v1',
+        format: 'rhemlet-macro-state/v1',
       });
     } finally {
       controller.dispose();
@@ -326,9 +331,9 @@ describe('PreviewController & structured-samples evaluation', () => {
 });
 
 describe('installWebviewModuleBridge', () => {
-  it('exposes all required React and ReactiveMD module keys', () => {
+  it('exposes all required React and Rhemlet module keys', () => {
     const registry = installWebviewModuleBridge();
-    expect(globalThis.__RMD_WEBVIEW_MODULES__).toBe(registry);
+    expect(globalThis.__RHM_WEBVIEW_MODULES__).toBe(registry);
 
     for (const key of REQUIRED_WEBVIEW_MODULE_KEYS) {
       expect(Object.hasOwn(registry, key)).toBe(true);
@@ -336,8 +341,8 @@ describe('installWebviewModuleBridge', () => {
     }
 
     const reactMod = registry.react as { createElement?: unknown };
-    const rmdReactMod = registry['reactive-md/react'] as { LocalDocumentView?: unknown };
-    const rmdRuntimeMod = registry['reactive-md/react/runtime'] as { useTicker?: unknown };
+    const rmdReactMod = registry['@rhemlet/engine/react'] as { LocalDocumentView?: unknown };
+    const rmdRuntimeMod = registry['@rhemlet/engine/react/runtime'] as { useTicker?: unknown };
     expect(typeof reactMod.createElement).toBe('function');
     expect(typeof rmdReactMod.LocalDocumentView).toBe('function');
     expect(typeof rmdRuntimeMod.useTicker).toBe('function');
@@ -435,8 +440,8 @@ describe('findBestSourceElement', () => {
       ({
         tagName: tag.toUpperCase(),
         getAttribute(name: string) {
-          if (name === 'data-rmd-source-start') return String(start);
-          if (name === 'data-rmd-source-end') return String(end);
+          if (name === 'data-rhm-source-start') return String(start);
+          if (name === 'data-rhm-source-end') return String(end);
           return null;
         },
         contains(other: unknown) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Standalone unpacked-VSIX end-to-end verifier for ReactiveMD-VSCode.
+ * Standalone unpacked-VSIX end-to-end verifier for Rhemlet-VSCode.
  *
  * Extracts the target `.vsix` archive into a completely isolated temp directory
  * (no dev `node_modules` anywhere up its path), verifies runtime packaging
@@ -37,15 +37,25 @@ const Module = require('node:module');
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..');
 const WORKSPACE_ROOT = path.resolve(REPO_ROOT, '..');
-const DEFAULT_VSIX_PATH = path.resolve(REPO_ROOT, 'reactive-md-vscode-0.1.0.vsix');
+const DEFAULT_VSIX_PATH = path.resolve(REPO_ROOT, 'rhemlet-vscode-0.1.0.vsix');
 const REPORT_PATH = path.resolve(WORKSPACE_ROOT, 'artifacts', 'vsix-e2e-report.json');
+
+function resolveSiblingRepo(candidates) {
+  for (const name of candidates) {
+    const candidate = path.resolve(WORKSPACE_ROOT, name);
+    if (existsSync(candidate)) return candidate;
+  }
+  return path.resolve(WORKSPACE_ROOT, candidates[0]);
+}
+
+const ENGINE_REPO_DIR = resolveSiblingRepo(['Rhemlet', 'ReactiveMD']);
+const MARKET_REPO_DIR = resolveSiblingRepo(['Rhemlet-Market', 'RMD-Market']);
 const DISCOUNT_FIXTURE_DIR = path.resolve(
-  WORKSPACE_ROOT,
-  'ReactiveMD',
+  ENGINE_REPO_DIR,
   'examples',
   'p4-discount-selector',
 );
-const SCIFI_THEME_DIR = path.resolve(WORKSPACE_ROOT, 'RMD-Market', 'theme', 'sci-fi');
+const SCIFI_THEME_DIR = path.resolve(MARKET_REPO_DIR, 'theme', 'sci-fi');
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CD_HEADER_SIGNATURE = 0x02014b50;
@@ -223,7 +233,7 @@ function extractVsixArchive(vsixPath, targetDir) {
 }
 
 function assertNoAncestorNodeModules(dirPath) {
-  const forbiddenPackages = ['vite', 'playwright', 'playwright-core', 'reactive-md', 'react', 'react-dom'];
+  const forbiddenPackages = ['vite', 'playwright', 'playwright-core', '@rhemlet/engine', 'react', 'react-dom'];
   let current = path.resolve(dirPath);
   const leaked = [];
   while (true) {
@@ -574,7 +584,7 @@ function createMockVscode() {
     events,
   };
 
-  function createDocument(uri, text, languageId = 'reactive-md', version = 1) {
+  function createDocument(uri, text, languageId = 'rhemlet', version = 1) {
     let content = text;
     let lineIndex = buildLineIndex(content);
     const doc = {
@@ -724,8 +734,8 @@ function createMockVscode() {
           return doc;
         }
         state.untitledSeq += 1;
-        const uri = MockUri.parse(`untitled:Untitled-${state.untitledSeq}.reactive.md`);
-        const doc = createDocument(uri, arg?.content ?? '', arg?.language ?? 'reactive-md', 1);
+        const uri = MockUri.parse(`untitled:Untitled-${state.untitledSeq}.rmd`);
+        const doc = createDocument(uri, arg?.content ?? '', arg?.language ?? 'rhemlet', 1);
         state.textDocuments.push(doc);
         return doc;
       },
@@ -965,7 +975,7 @@ function createMockVscode() {
 
 function openDocInHost(mock, fsPath, text) {
   const uri = mock.MockUri.file(fsPath);
-  const doc = mock.createDocument(uri, text, 'reactive-md', 1);
+  const doc = mock.createDocument(uri, text, 'rhemlet', 1);
   const editor = mock.createEditor(doc);
   mock.state.textDocuments.push(doc);
   mock.state.activeTextEditor = editor;
@@ -995,6 +1005,7 @@ function resetMessages(mock) {
 
 function linkNodeModuleDir(targetPkgPath, linkPath) {
   assert(existsSync(targetPkgPath), `Missing dependency package for project fixture: ${targetPkgPath}`);
+  mkdirSync(path.dirname(linkPath), { recursive: true });
   const type = process.platform === 'win32' ? 'junction' : 'dir';
   symlinkSync(targetPkgPath, linkPath, type);
 }
@@ -1021,7 +1032,7 @@ function populateTrustedProjectFixture(projectDir) {
     path.join(projectDir, 'package.json'),
     JSON.stringify(
       {
-        name: 'rmd-vsix-e2e-project',
+        name: 'rhm-vsix-e2e-project',
         version: '0.0.0',
         private: true,
         type: 'module',
@@ -1032,7 +1043,7 @@ function populateTrustedProjectFixture(projectDir) {
     'utf8',
   );
 
-  for (const pkgName of ['vite', 'reactive-md', 'react', 'react-dom']) {
+  for (const pkgName of ['vite', '@rhemlet/engine', 'react', 'react-dom']) {
     linkNodeModuleDir(
       path.join(REPO_ROOT, 'node_modules', pkgName),
       path.join(nodeModulesDir, pkgName),
@@ -1096,7 +1107,7 @@ async function verifyDiscountExport({ extensionDir, exportDir, mock, panel, doc,
     await page.getByText('Edited quote').waitFor();
     mock.state.onQuickPick = (items) => items.find((item) => item.value === 'preview');
     mock.state.onSaveDialog = () => mock.MockUri.file(output);
-    await mock.vscodeApi.commands.executeCommand('reactiveMd.exportInteractiveHtml');
+    await mock.vscodeApi.commands.executeCommand('rhemlet.exportInteractiveHtml');
     assert(existsSync(output), 'Discount export failed: ' + mock.state.errorMessages.join(' | '));
     assert(!readFileSync(output, 'utf8').includes(doc.uri.toString()), 'Export leaked the source URI');
     const offline = await browser.newPage({ offline: true });
@@ -1117,9 +1128,9 @@ async function main() {
   assert(existsSync(vsixPath), `VSIX file not found: ${vsixPath}`);
 
   const randomSuffix = randomBytes(6).toString('hex');
-  const extractDir = path.join(os.tmpdir(), `rmd-vsix-e2e-${randomSuffix}`);
-  const projectDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vsix-e2e-project-'));
-  const exportDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vsix-e2e-export-'));
+  const extractDir = path.join(os.tmpdir(), `rhm-vsix-e2e-${randomSuffix}`);
+  const projectDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vsix-e2e-project-'));
+  const exportDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vsix-e2e-export-'));
   const storageDir = path.join(extractDir, 'storage');
 
   const originalLoad = Module._load;
@@ -1144,8 +1155,8 @@ async function main() {
       'Isolation violation: unpacked VSIX contains node_modules/vite.',
     );
     assert(
-      !existsSync(path.join(bundledNodeModulesDir, 'reactive-md')),
-      'Isolation violation: unpacked VSIX contains node_modules/reactive-md.',
+      !existsSync(path.join(bundledNodeModulesDir, '@rhemlet', 'engine')),
+      'Isolation violation: unpacked VSIX contains node_modules/@rhemlet/engine.',
     );
 
     const bundledPackages = existsSync(bundledNodeModulesDir)
@@ -1199,13 +1210,13 @@ async function main() {
       'Preview-state export uses real language service keys and locks revision across save dialog',
       async () => {
         resetMessages(mock);
-        const docPath = path.join(REPO_ROOT, 'examples', 'structured-samples.reactive.md');
+        const docPath = path.join(REPO_ROOT, 'examples', 'structured-samples.rmd');
         const originalSource = readFileSync(docPath, 'utf8');
         const { doc } = openDocInHost(mock, docPath, originalSource);
         const panelStartCount = mock.state.createdPanels.length;
 
         try {
-          await mock.vscodeApi.commands.executeCommand('reactiveMd.openPreviewToSide');
+          await mock.vscodeApi.commands.executeCommand('rhemlet.openPreviewToSide');
           assert(
             mock.state.createdPanels.length === panelStartCount + 1,
             'Expected openPreviewToSide to create a preview panel.',
@@ -1215,7 +1226,7 @@ async function main() {
           panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
           await waitFor(
             () => panel.webview.postedMessages.some((m) => m && m.type === 'renderSnapshot'),
-            'initial renderSnapshot for structured-samples.reactive.md',
+            'initial renderSnapshot for structured-samples.rmd',
           );
 
           const initialSnap = panel.webview.postedMessages.find((m) => m && m.type === 'renderSnapshot');
@@ -1224,8 +1235,8 @@ async function main() {
             `Expected doc.configKey to start with "100::", got: ${JSON.stringify(initialSnap.doc?.configKey)}`,
           );
           assert(
-            typeof initialSnap.doc?.hostConfigKey === 'string' && initialSnap.doc.hostConfigKey.startsWith('rmd-'),
-            `Expected doc.hostConfigKey to start with "rmd-", got: ${JSON.stringify(initialSnap.doc?.hostConfigKey)}`,
+            typeof initialSnap.doc?.hostConfigKey === 'string' && initialSnap.doc.hostConfigKey.startsWith('rhm-'),
+            `Expected doc.hostConfigKey to start with "rhm-", got: ${JSON.stringify(initialSnap.doc?.hostConfigKey)}`,
           );
 
           const expectedDigest = localSourceDigest(originalSource);
@@ -1239,7 +1250,7 @@ async function main() {
                 state: {
                   parameters: { threshold: 30 },
                   stateFile: {
-                    format: 'reactive-md-state/v1',
+                    format: 'rhemlet-state/v1',
                     syntax: 'local-draft-4',
                     sourceDigest: expectedDigest,
                     parameters: { threshold: 30 },
@@ -1264,7 +1275,7 @@ async function main() {
           };
 
           try {
-            await mock.vscodeApi.commands.executeCommand('reactiveMd.exportInteractiveHtml');
+            await mock.vscodeApi.commands.executeCommand('rhemlet.exportInteractiveHtml');
           } finally {
             postSub.dispose();
           }
@@ -1317,7 +1328,7 @@ async function main() {
         mock.state.workspaceFolders = [folder];
         mock.state.events.onDidFolders.fire({ added: [folder], removed: [] });
 
-        const docPath = path.join(projectDir, 'quote.reactive.md');
+        const docPath = path.join(projectDir, 'quote.rmd');
         const source = [
           '<theme name="sci-fi" />',
           '',
@@ -1340,7 +1351,7 @@ async function main() {
             'local.component.unknown diagnostic before enabling project extensions',
           );
 
-          await mock.vscodeApi.commands.executeCommand('reactiveMd.openPreviewToSide');
+          await mock.vscodeApi.commands.executeCommand('rhemlet.openPreviewToSide');
           assert(
             mock.state.createdPanels.length === panelStartCount + 1,
             'Expected openPreviewToSide to create a preview panel for E2E-2.',
@@ -1359,7 +1370,7 @@ async function main() {
           // Simulate real VS Code webview reload sending `ready` after `webview.html` is updated.
           panel.webview.autoReadyOnHtmlReload = true;
 
-          await mock.vscodeApi.commands.executeCommand('reactiveMd.enableProjectExtensions');
+          await mock.vscodeApi.commands.executeCommand('rhemlet.enableProjectExtensions');
 
           const allLogs = [
             ...mock.state.errorMessages,
@@ -1438,7 +1449,7 @@ async function main() {
       async () => {
         resetMessages(mock);
         mock.state.isTrusted = true;
-        const docPath = path.join(REPO_ROOT, 'examples', 'slider-formula.reactive.md');
+        const docPath = path.join(REPO_ROOT, 'examples', 'slider-formula.rmd');
         const source = readFileSync(docPath, 'utf8');
         const pdfOutPath = path.join(exportDir, 'slider-formula-e2e.pdf');
         const { doc } = openDocInHost(mock, docPath, source);
@@ -1448,7 +1459,7 @@ async function main() {
             items.find((item) => item && item.value === 'initial') ?? items[0];
           mock.state.onSaveDialog = () => mock.MockUri.file(pdfOutPath);
 
-          await mock.vscodeApi.commands.executeCommand('reactiveMd.exportPdf');
+          await mock.vscodeApi.commands.executeCommand('rhemlet.exportPdf');
 
           assert(
             mock.state.errorMessages.length === 0,
@@ -1480,7 +1491,7 @@ async function main() {
         resetMessages(mock);
         const brokenSource = '<panel title="Broken">\nHello';
         const fixedSource = '<panel title="Broken">\nHello\n</panel>';
-        const docPath = path.join(exportDir, 'three-state.reactive.md');
+        const docPath = path.join(exportDir, 'three-state.rmd');
         writeFileSync(docPath, brokenSource, 'utf8');
 
         const { doc } = openDocInHost(mock, docPath, brokenSource);
@@ -1488,7 +1499,7 @@ async function main() {
         const observed = [];
 
         try {
-          await mock.vscodeApi.commands.executeCommand('reactiveMd.openPreviewToSide');
+          await mock.vscodeApi.commands.executeCommand('rhemlet.openPreviewToSide');
           assert(
             mock.state.createdPanels.length === panelStartCount + 1,
             'Expected openPreviewToSide to create a preview panel for E2E-4.',
@@ -1548,7 +1559,7 @@ async function main() {
           // Reopen the same unfinished panel.
           const countBeforeReopen = mock.state.createdPanels.length;
           panel1.dispose();
-          await mock.vscodeApi.commands.executeCommand('reactiveMd.openPreviewToSide');
+          await mock.vscodeApi.commands.executeCommand('rhemlet.openPreviewToSide');
           assert(
             mock.state.createdPanels.length === countBeforeReopen + 1,
             'Expected reopened preview to create a new panel.',
@@ -1585,29 +1596,29 @@ async function main() {
           readFileSync(path.join(extensionDir, 'package.json'), 'utf8'),
         );
         const manifestCustom = manifest.contributes?.customEditors?.find(
-          (entry) => entry.viewType === 'reactiveMd.editor',
+          (entry) => entry.viewType === 'rhemlet.editor',
         );
-        assert(manifestCustom, 'Unpacked VSIX package.json is missing customEditors entry reactiveMd.editor.');
+        assert(manifestCustom, 'Unpacked VSIX package.json is missing customEditors entry rhemlet.editor.');
         assert(manifestCustom.priority === 'option', 'customEditors entry must use priority "option".');
         assert(
-          manifestCustom.selector?.some((s) => s.filenamePattern === '*.reactive.md'),
-          'customEditors entry must match *.reactive.md.',
+          manifestCustom.selector?.some((s) => s.filenamePattern === '*.rmd'),
+          'customEditors entry must match *.rmd.',
         );
 
-        const registration = mock.state.customEditorProviders.get('reactiveMd.editor');
-        assert(registration, 'Extension did not register custom editor provider for reactiveMd.editor.');
+        const registration = mock.state.customEditorProviders.get('rhemlet.editor');
+        assert(registration, 'Extension did not register custom editor provider for rhemlet.editor.');
 
-        const docPath = path.join(REPO_ROOT, 'examples', 'structured-samples.reactive.md');
+        const docPath = path.join(REPO_ROOT, 'examples', 'structured-samples.rmd');
         const originalSource = readFileSync(docPath, 'utf8');
         const { doc } = openDocInHost(mock, docPath, originalSource);
         mock.state.activeTextEditor = undefined;
         mock.state.visibleTextEditors = [];
-        mock.state.activeTabInput = { viewType: 'reactiveMd.editor', uri: doc.uri };
+        mock.state.activeTabInput = { viewType: 'rhemlet.editor', uri: doc.uri };
         mock.state.events.onDidChangeTabs.fire({});
 
         const panel = mock.vscodeApi.window.createWebviewPanel(
-          'reactiveMd.editor',
-          'structured-samples.reactive.md',
+          'rhemlet.editor',
+          'structured-samples.rmd',
           1,
           { enableScripts: true },
         );
@@ -1628,8 +1639,8 @@ async function main() {
             'initial renderSnapshot inside custom editor',
           );
           await waitFor(
-            () => mock.state.contextValues.get('reactiveMd.customEditorActive') === true,
-            'reactiveMd.customEditorActive context key to become true',
+            () => mock.state.contextValues.get('rhemlet.customEditorActive') === true,
+            'rhemlet.customEditorActive context key to become true',
           );
 
           const liveSource = `${originalSource}\n`;
@@ -1656,7 +1667,7 @@ async function main() {
                 state: {
                   parameters: { threshold: 30 },
                   stateFile: {
-                    format: 'reactive-md-state/v1',
+                    format: 'rhemlet-state/v1',
                     syntax: 'local-draft-4',
                     sourceDigest: expectedDigest,
                     parameters: { threshold: 30 },
@@ -1672,7 +1683,7 @@ async function main() {
           mock.state.onSaveDialog = async () => mock.MockUri.file(outHtmlPath);
 
           try {
-            await mock.vscodeApi.commands.executeCommand('reactiveMd.exportInteractiveHtml');
+            await mock.vscodeApi.commands.executeCommand('rhemlet.exportInteractiveHtml');
           } finally {
             postSub.dispose();
           }

@@ -1,5 +1,5 @@
 /**
- * PDF capability probing and export using `reactive-md/pdf` with bundled
+ * PDF capability probing and export using `@rhemlet/engine/pdf` with bundled
  * `playwright-core` resolution, automatic local Chrome / Edge / Chromium
  * detection, Workspace Trust enforcement for custom executables and workspace
  * driver resolution, and atomic output writes.
@@ -18,7 +18,7 @@ import {
   type LocalPdfOptions,
   type LocalPlaywrightApi,
   type LocalPlaywrightSource,
-} from 'reactive-md/pdf';
+} from '@rhemlet/engine/pdf';
 import { canUseCustomPdfExecutable } from '../core/security';
 import {
   exportDocumentToHtml,
@@ -85,11 +85,11 @@ export interface ExportPdfResult {
 
 const DEFAULT_GUIDANCE: PdfUnavailableGuidance = Object.freeze({
   installPlaywright:
-    'Bundled with ReactiveMD (playwright-core); no separate Playwright installation is required.',
+    'Bundled with Rhemlet (playwright-core); no separate Playwright installation is required.',
   installChromium:
-    'Install Chrome, Edge, or Chromium locally, run "npx playwright install chromium", or set reactiveMd.pdf.executablePath in a trusted workspace.',
+    'Install Chrome, Edge, or Chromium locally, run "npx playwright install chromium", or set rhemlet.pdf.executablePath in a trusted workspace.',
   fallbackInstructions:
-    'Export Static HTML ("ReactiveMD: Export Static HTML") and print the file to PDF from your browser (Ctrl+P / Cmd+P).',
+    'Export Static HTML ("Rhemlet: Export Static HTML") and print the file to PDF from your browser (Ctrl+P / Cmd+P).',
 });
 
 function isPlaywrightApi(value: unknown): value is LocalPlaywrightApi {
@@ -276,7 +276,7 @@ export async function probePdfCapability(
     if (!canUseCustomPdfExecutable(options.isTrusted)) {
       customExecutableIgnored = true;
       customExecutableIgnoredReason =
-        'Custom PDF browser executables are disabled in Restricted Mode. Trust this workspace to use reactiveMd.pdf.executablePath.';
+        'Custom PDF browser executables are disabled in Restricted Mode. Trust this workspace to use rhemlet.pdf.executablePath.';
       effectiveExecutablePath = undefined;
     } else {
       effectiveExecutablePath = requested;

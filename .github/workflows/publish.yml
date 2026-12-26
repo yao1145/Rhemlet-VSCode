@@ -1,10 +1,10 @@
 name: Publish VS Code extension
 
-# OIDC Trusted Publishing flow for reactive-md-vscode (no PAT secret required).
+# OIDC Trusted Publishing flow for rhemlet-vscode (no PAT secret required).
 # Prerequisites:
 #   - GitHub Environment `production` with custom deployment tag rule `v*`.
-#   - Marketplace Trusted Publishing policy on publisher `reactivemd` for owner
-#     `yao1145`, repository `ReactiveMD-VSCode`, workflow `publish.yml`, and
+#   - Marketplace Trusted Publishing policy on publisher `rhemlet` for owner
+#     `yao1145`, repository `Rhemlet-VSCode`, workflow `publish.yml`, and
 #     environment `production`.
 # Dispatch on the version tag ref (`gh workflow run publish.yml --ref v0.1.0`) so
 # the `production` tag policy, OIDC subject (`environment:production`), and
@@ -80,26 +80,26 @@ jobs:
           fi
 
           engine_version=$(node -e '
-            const spec = require("./package.json").devDependencies?.["reactive-md"] || "";
-            const m = spec.match(/vendor\/reactive-md-([^/]+)\.tgz$/);
+            const spec = require("./package.json").devDependencies?.["@rhemlet/engine"] || "";
+            const m = spec.match(/vendor\/rhemlet-engine-([^/]+)\.tgz$/);
             let ver = "";
             if (m) {
               const hm = m[1].match(/^(.+)-[0-9a-f]{8,}$/i);
               ver = hm ? hm[1] : m[1];
             }
             if (!ver) {
-              try { ver = require("./node_modules/reactive-md/package.json").version; } catch {}
+              try { ver = require("./node_modules/@rhemlet/engine/package.json").version; } catch {}
             }
             process.stdout.write(ver);
           ')
-          installed_engine=$(node -p "require('reactive-md/package.json').version")
+          installed_engine=$(node -p "require('@rhemlet/engine/package.json').version")
           if [ -z "$engine_version" ] || [ "$engine_version" != "$installed_engine" ]; then
-            echo "::error::Pinned vendor engine ($engine_version) differs from installed reactive-md ($installed_engine)."
+            echo "::error::Pinned vendor engine ($engine_version) differs from installed @rhemlet/engine ($installed_engine)."
             exit 1
           fi
           echo "engine_version=$engine_version" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "Target: reactive-md-vscode@$version ($tag), engine reactive-md@$engine_version"
+          echo "Target: rhemlet-vscode@$version ($tag), engine @rhemlet/engine@$engine_version"
 
       # Unit tests and E2E read engine examples and sci-fi theme from sibling directories.
       - name: Clone sibling fixture repositories
@@ -110,15 +110,15 @@ jobs:
           set -euo pipefail
           PARENT_DIR="$(dirname "$GITHUB_WORKSPACE")"
           ENGINE_TAG="v$ENGINE_VERSION"
-          if [ ! -d "$PARENT_DIR/ReactiveMD" ]; then
-            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/ReactiveMD.git "$PARENT_DIR/ReactiveMD"
+          if [ ! -d "$PARENT_DIR/Rhemlet" ]; then
+            git clone --depth 1 --branch "$ENGINE_TAG" https://github.com/yao1145/Rhemlet.git "$PARENT_DIR/Rhemlet"
           fi
-          if [ ! -d "$PARENT_DIR/RMD-Market" ]; then
-            git clone --depth 1 https://github.com/yao1145/RMD-Market.git "$PARENT_DIR/RMD-Market"
+          if [ ! -d "$PARENT_DIR/Rhemlet-Market" ]; then
+            git clone --depth 1 https://github.com/yao1145/Rhemlet-Market.git "$PARENT_DIR/Rhemlet-Market"
           fi
-          test -d "$PARENT_DIR/ReactiveMD/examples/p4-discount-selector/src"
-          test -f "$PARENT_DIR/ReactiveMD/examples/local/structured-samples.reactive.md"
-          test -d "$PARENT_DIR/RMD-Market/theme/sci-fi"
+          test -d "$PARENT_DIR/Rhemlet/examples/p4-discount-selector/src"
+          test -f "$PARENT_DIR/Rhemlet/examples/local/structured-samples.rmd"
+          test -d "$PARENT_DIR/Rhemlet-Market/theme/sci-fi"
           mkdir -p "$PARENT_DIR/artifacts"
 
       - name: Install Playwright Chromium and system dependencies
@@ -143,7 +143,7 @@ jobs:
             package_args+=(--pre-release)
           fi
           npx vsce package "${package_args[@]}"
-          node scripts/check-vsix.mjs "reactive-md-vscode-$VERSION.vsix"
+          node scripts/check-vsix.mjs "rhemlet-vscode-$VERSION.vsix"
 
       - name: Run unpacked VSIX E2E checks
         shell: bash
@@ -151,7 +151,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          node scripts/verify-vsix-e2e.mjs "reactive-md-vscode-$VERSION.vsix"
+          node scripts/verify-vsix-e2e.mjs "rhemlet-vscode-$VERSION.vsix"
 
       - name: Compute SHA256 checksum
         shell: bash
@@ -159,16 +159,16 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          sha256sum "reactive-md-vscode-$VERSION.vsix" > "reactive-md-vscode-$VERSION.vsix.sha256"
-          cat "reactive-md-vscode-$VERSION.vsix.sha256"
+          sha256sum "rhemlet-vscode-$VERSION.vsix" > "rhemlet-vscode-$VERSION.vsix.sha256"
+          cat "rhemlet-vscode-$VERSION.vsix.sha256"
 
       - name: Upload VSIX workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: reactive-md-vscode-${{ steps.meta.outputs.version }}-vsix
+          name: rhemlet-vscode-${{ steps.meta.outputs.version }}-vsix
           path: |
-            reactive-md-vscode-${{ steps.meta.outputs.version }}.vsix
-            reactive-md-vscode-${{ steps.meta.outputs.version }}.vsix.sha256
+            rhemlet-vscode-${{ steps.meta.outputs.version }}.vsix
+            rhemlet-vscode-${{ steps.meta.outputs.version }}.vsix.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -183,7 +183,7 @@ jobs:
           PRE_RELEASE: ${{ inputs.pre_release }}
         run: |
           set -euo pipefail
-          publish_args=(--packagePath "reactive-md-vscode-$VERSION.vsix" --oidc --skip-duplicate)
+          publish_args=(--packagePath "rhemlet-vscode-$VERSION.vsix" --oidc --skip-duplicate)
           if [ "$PRE_RELEASE" = "true" ]; then
             publish_args+=(--pre-release)
           fi
@@ -197,7 +197,7 @@ jobs:
           PRE_RELEASE: ${{ inputs.pre_release }}
         run: |
           set -euo pipefail
-          expected="reactivemd.reactive-md-vscode"
+          expected="rhemlet.rhemlet-vscode"
           for attempt in $(seq 1 40); do
             if json=$(npx vsce show "$expected" --json 2>/dev/null) && printf '%s' "$json" | node -e '
               const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -246,7 +246,7 @@ jobs:
             }
           }
           const section = lines.slice(start, end).join('\n').trim();
-          const vsix = `reactive-md-vscode-${version}.vsix`;
+          const vsix = `rhemlet-vscode-${version}.vsix`;
           const out = [
             '## Install / 安装',
             '',
@@ -261,10 +261,10 @@ jobs:
           ];
           if (publishMarketplace === 'true') {
             out.push(
-              'Or install from the VS Code Marketplace (`reactivemd.reactive-md-vscode`):',
+              'Or install from the VS Code Marketplace (`rhemlet.rhemlet-vscode`):',
               '',
               '```sh',
-              'code --install-extension reactivemd.reactive-md-vscode',
+              'code --install-extension rhemlet.rhemlet-vscode',
               '```',
               '',
             );
@@ -277,7 +277,7 @@ jobs:
             `下载下方 Release 附件 \`${vsix}\`，运行 \`code --install-extension ${vsix}\` 安装，并用 \`sha256sum -c ${vsix}.sha256\` 校验哈希。`,
           );
           if (publishMarketplace === 'true') {
-            out.push('也可通过 VS Code Marketplace 安装（扩展 ID `reactivemd.reactive-md-vscode`）：`code --install-extension reactivemd.reactive-md-vscode`。');
+            out.push('也可通过 VS Code Marketplace 安装（扩展 ID `rhemlet.rhemlet-vscode`）：`code --install-extension rhemlet.rhemlet-vscode`。');
           }
           out.push(
             '',
@@ -290,8 +290,8 @@ jobs:
           EOF
 
           target_sha=$(git rev-parse HEAD)
-          title="ReactiveMD for VS Code $VERSION"
-          vsix="reactive-md-vscode-$VERSION.vsix"
+          title="Rhemlet for VS Code $VERSION"
+          vsix="rhemlet-vscode-$VERSION.vsix"
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             edit_args=(--title "$title" --notes-file release-notes.md)

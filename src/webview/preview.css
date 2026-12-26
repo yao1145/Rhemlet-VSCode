@@ -1,5 +1,5 @@
-/* ReactiveMD VS Code Webview shell & theme integration styles.
- * Appended after ReactiveMD's built-in styles.css by scripts/build.mjs.
+/* Rhemlet VS Code Webview shell & theme integration styles.
+ * Appended after Rhemlet's built-in styles.css by scripts/build.mjs.
  */
 
 html,
@@ -11,7 +11,7 @@ body {
   font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
 }
 
-.rmd-vscode-root {
+.rhm-vscode-root {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -19,18 +19,18 @@ body {
   color: var(--vscode-editor-foreground, #1f2328);
 }
 
-.rmd-vscode-content {
+.rhm-vscode-content {
   flex: 1 1 auto;
   min-width: 0;
   padding: 16px 24px 48px;
 }
 
-.rmd-vscode-content .md-document {
+.rhm-vscode-content .md-document {
   background-color: transparent;
 }
 
 /* Status banners (only rendered when recovered, stale-previous, or project host notice is active) */
-.rmd-vscode-banner-stack {
+.rhm-vscode-banner-stack {
   position: sticky;
   top: 0;
   z-index: 20;
@@ -42,7 +42,7 @@ body {
   border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.28));
 }
 
-.rmd-vscode-banner {
+.rhm-vscode-banner {
   border-radius: 6px;
   padding: 8px 12px;
   font-size: 12.5px;
@@ -50,7 +50,7 @@ body {
   border: 1px solid transparent;
 }
 
-.rmd-vscode-banner--recovered {
+.rhm-vscode-banner--recovered {
   border-color: var(--vscode-charts-orange, #d97706);
   background-color: color-mix(
     in srgb,
@@ -60,7 +60,7 @@ body {
   color: var(--vscode-editor-foreground, #1f2328);
 }
 
-.rmd-vscode-banner--stale {
+.rhm-vscode-banner--stale {
   border-color: var(--vscode-editorWarning-foreground, #b45309);
   background-color: color-mix(
     in srgb,
@@ -70,7 +70,7 @@ body {
   color: var(--vscode-editor-foreground, #1f2328);
 }
 
-.rmd-vscode-banner--notice {
+.rhm-vscode-banner--notice {
   border-color: var(--vscode-editorInfo-foreground, #0969da);
   background-color: color-mix(
     in srgb,
@@ -80,13 +80,13 @@ body {
   color: var(--vscode-editor-foreground, #1f2328);
 }
 
-.rmd-vscode-banner-title {
+.rhm-vscode-banner-title {
   font-weight: 600;
   margin-bottom: 4px;
 }
 
 /* Clickable diagnostics list */
-.rmd-vscode-diagnostics {
+.rhm-vscode-diagnostics {
   list-style: none;
   margin: 6px 0 0;
   padding: 0;
@@ -97,13 +97,13 @@ body {
   overflow-y: auto;
 }
 
-.rmd-vscode-diagnostic {
+.rhm-vscode-diagnostic {
   margin: 0;
   padding: 0;
 }
 
-.rmd-vscode-diagnostic-button,
-.rmd-vscode-diagnostic-static {
+.rhm-vscode-diagnostic-button,
+.rhm-vscode-diagnostic-static {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -120,20 +120,20 @@ body {
   line-height: 1.4;
 }
 
-.rmd-vscode-diagnostic-button {
+.rhm-vscode-diagnostic-button {
   cursor: pointer;
 }
 
-.rmd-vscode-diagnostic-button:hover {
+.rhm-vscode-diagnostic-button:hover {
   background-color: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
 }
 
-.rmd-vscode-diagnostic-button:focus-visible {
+.rhm-vscode-diagnostic-button:focus-visible {
   outline: 1px solid var(--vscode-focusBorder, #0969da);
   outline-offset: 1px;
 }
 
-.rmd-vscode-diagnostic-code {
+.rhm-vscode-diagnostic-code {
   flex: 0 0 auto;
   font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, monospace);
   font-size: 11px;
@@ -141,22 +141,22 @@ body {
   opacity: 0.9;
 }
 
-.rmd-vscode-diagnostic--error .rmd-vscode-diagnostic-code {
+.rhm-vscode-diagnostic--error .rhm-vscode-diagnostic-code {
   color: var(--vscode-editorError-foreground, #cf222e);
 }
 
-.rmd-vscode-diagnostic--warning .rmd-vscode-diagnostic-code {
+.rhm-vscode-diagnostic--warning .rhm-vscode-diagnostic-code {
   color: var(--vscode-editorWarning-foreground, #b45309);
 }
 
-.rmd-vscode-diagnostic-message {
+.rhm-vscode-diagnostic-message {
   flex: 1 1 auto;
   min-width: 0;
   word-break: break-word;
 }
 
 /* Loading & no-snapshot error states */
-.rmd-vscode-state-card {
+.rhm-vscode-state-card {
   margin: 32px auto;
   max-width: 640px;
   width: calc(100% - 48px);
@@ -167,47 +167,47 @@ body {
   background-color: var(--vscode-editorWidget-background, #f6f8fa);
 }
 
-.rmd-vscode-state-card--loading {
+.rhm-vscode-state-card--loading {
   display: flex;
   align-items: center;
   gap: 12px;
   color: var(--vscode-descriptionForeground, #57606a);
 }
 
-.rmd-vscode-state-card--error {
+.rhm-vscode-state-card--error {
   border-color: var(--vscode-editorError-foreground, #cf222e);
 }
 
-.rmd-vscode-state-title {
+.rhm-vscode-state-title {
   margin: 0 0 8px;
   font-size: 15px;
   font-weight: 600;
   color: var(--vscode-editorError-foreground, #cf222e);
 }
 
-.rmd-vscode-state-message {
+.rhm-vscode-state-message {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;
 }
 
-.rmd-vscode-loading-spinner {
+.rhm-vscode-loading-spinner {
   width: 16px;
   height: 16px;
   border-radius: 999px;
   border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
   border-top-color: currentColor;
-  animation: rmd-vscode-spin 0.8s linear infinite;
+  animation: rhm-vscode-spin 0.8s linear infinite;
 }
 
-@keyframes rmd-vscode-spin {
+@keyframes rhm-vscode-spin {
   to {
     transform: rotate(360deg);
   }
 }
 
 /* Smooth flash highlight for source -> preview navigation */
-@keyframes rmd-source-reveal-flash {
+@keyframes rhm-source-reveal-flash {
   0% {
     background-color: color-mix(
       in srgb,
@@ -226,16 +226,16 @@ body {
   }
 }
 
-.rmd-source-reveal-highlight {
+.rhm-source-reveal-highlight {
   border-radius: 4px;
-  animation: rmd-source-reveal-flash 1.4s ease-out;
+  animation: rhm-source-reveal-flash 1.4s ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rmd-vscode-loading-spinner {
+  .rhm-vscode-loading-spinner {
     animation: none;
   }
-  .rmd-source-reveal-highlight {
+  .rhm-source-reveal-highlight {
     animation: none;
     outline: 2px solid var(--vscode-focusBorder, #0969da);
     outline-offset: 2px;

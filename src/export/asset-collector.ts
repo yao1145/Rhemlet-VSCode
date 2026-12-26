@@ -7,7 +7,7 @@
  */
 
 import * as fs from 'node:fs';
-import type { LocalDocument, LocalNode } from 'reactive-md';
+import type { LocalDocument, LocalNode } from '@rhemlet/engine';
 import {
   createAssetBudgetState,
   MAX_ASSET_BYTES,

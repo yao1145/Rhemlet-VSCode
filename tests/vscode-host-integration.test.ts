@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -344,7 +344,7 @@ interface MockTextDocument {
   offsetAt(position: MockPosition): number;
 }
 
-function createMockDocument(uri: MockUri, text: string, languageId = 'reactive-md', version = 1): MockTextDocument {
+function createMockDocument(uri: MockUri, text: string, languageId = 'rhemlet', version = 1): MockTextDocument {
   let content = text;
   let lineIndex = buildLineIndex(content);
   const doc: MockTextDocument = {
@@ -484,8 +484,8 @@ vi.mock('vscode', () => ({
         return createMockDocument(arg, readFileSync(arg.fsPath, 'utf8'));
       }
       mock.state.untitledSeq += 1;
-      const uri = mock.MockUri.parse(`untitled:Untitled-${mock.state.untitledSeq}.reactive.md`);
-      const doc = createMockDocument(uri, arg.content ?? '', arg.language ?? 'reactive-md', 1);
+      const uri = mock.MockUri.parse(`untitled:Untitled-${mock.state.untitledSeq}.rmd`);
+      const doc = createMockDocument(uri, arg.content ?? '', arg.language ?? 'rhemlet', 1);
       mock.state.textDocuments.push(doc);
       return doc;
     },
@@ -711,7 +711,7 @@ import type { RenderSnapshotMessage, RequestStateSnapshotMessage } from '../src/
 import { activate, deactivate } from '../src/extension';
 import { linkProjectPackages } from './project-fixture';
 import { ProjectManager } from '../src/project/project-manager';
-import { readReactiveMdConfig } from '../src/vscode/config';
+import { readRhemletConfig } from '../src/vscode/config';
 import { PreviewManager } from '../src/vscode/preview-manager';
 import { PreviewController } from '../src/webview/preview-controller';
 
@@ -744,7 +744,7 @@ describe('VS Code extension host integration', () => {
   let storageDir: string;
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vscode-host-'));
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-host-'));
     storageDir = path.join(tmpDir, 'storage');
 
     mockState.isTrusted = true;
@@ -788,9 +788,9 @@ describe('VS Code extension host integration', () => {
   });
 
   it('syncs diagnostics with UTF-16 & macro relatedInformation, clears on fix, and reclaims session on close', async () => {
-    const docPath = path.join(tmpDir, 'macro-test.reactive.md');
+    const docPath = path.join(tmpDir, 'macro-test.rmd');
     const broken = [
-      '<!-- reactive-md: local-draft-4 + macros -->',
+      '<!-- rhemlet: local-draft-4 + macros -->',
       '# 标题 😀',
       '',
       '<macro name="alpha" params="amount">',
@@ -798,7 +798,7 @@ describe('VS Code extension host integration', () => {
       '</macro>',
       '<use macro="alpha" amount="1">',
     ].join('\r\n');
-    const doc = createMockDocument(MockUri.file(docPath), broken, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), broken, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     const editor = createMockEditor(doc);
     mockState.activeTextEditor = editor;
@@ -811,7 +811,7 @@ describe('VS Code extension host integration', () => {
     expect(diags.length).toBeGreaterThan(0);
     const scopeDiag = diags.find((d) => d.code === 'local.macro.scope');
     expect(scopeDiag).toBeDefined();
-    expect(scopeDiag!.source).toBe('ReactiveMD');
+    expect(scopeDiag!.source).toBe('Rhemlet');
     // Verify exact UTF-16 line & column mapping across CRLF + CJK + emoji.
     const unknownOffset = broken.indexOf('unknownVar');
     const expectedPos = positionAt(buildLineIndex(broken), unknownOffset);
@@ -842,12 +842,12 @@ describe('VS Code extension host integration', () => {
     await waitFor(() => !mockState.diagnosticsMap.has(doc.uri.toString()));
     await new Promise((r) => setTimeout(r, 80));
 
-    await mockState.commands.get('reactiveMd.showRuntimeInfo')?.();
+    await mockState.commands.get('rhemlet.showRuntimeInfo')?.();
     expect(mockState.outputLines.some((l) => l.includes('Active Worker Sessions: 0'))).toBe(true);
   });
 
   it('wires Completion (with snippet $0), Hover, Definition, References, Rename, QuickFix, Format, and Symbols', async () => {
-    const docPath = path.join(tmpDir, 'providers.reactive.md');
+    const docPath = path.join(tmpDir, 'providers.rmd');
     const source = [
       '# Report',
       '',
@@ -857,7 +857,7 @@ describe('VS Code extension host integration', () => {
       '',
       '<sli',
     ].join('\n');
-    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), source, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     const editor = createMockEditor(doc);
     mockState.activeTextEditor = editor;
@@ -967,7 +967,7 @@ describe('VS Code extension host integration', () => {
 
   it('opens preview with strict CSP, sends assetUris on ready, drops spoofed/stale messages, handles sourceNavigate and stateSnapshot', async () => {
     const imgDir = path.join(tmpDir, 'img');
-    const docPath = path.join(tmpDir, 'preview.reactive.md');
+    const docPath = path.join(tmpDir, 'preview.rmd');
     mkdirSync(imgDir, { recursive: true });
     writeFileSync(path.join(imgDir, 'chart.png'), TINY_PNG);
     writeFileSync(path.join(imgDir, 'icon.svg'), '<svg></svg>', 'utf8');
@@ -980,14 +980,14 @@ describe('VS Code extension host integration', () => {
       '',
       '<slider bind="x" label="X" min="0" max="10" step="1" initial="3">',
     ].join('\n');
-    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), source, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     const editor = createMockEditor(doc);
     mockState.activeTextEditor = editor;
     mockState.visibleTextEditors = [editor];
 
     await activate(makeExtensionContext(storageDir) as never);
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
 
     expect(mockState.createdPanels).toHaveLength(1);
     const panel = mockState.createdPanels[0];
@@ -1022,7 +1022,7 @@ describe('VS Code extension host integration', () => {
     const startOffset = source.indexOf('# Preview');
     panel.webview.receiveMessage({
       type: 'sourceNavigate',
-      doc: { ...snapshotMsg.doc, uri: 'file:///other.reactive.md' },
+      doc: { ...snapshotMsg.doc, uri: 'file:///other.rmd' },
       range: { start: startOffset, end: startOffset + 5 },
     });
     panel.webview.receiveMessage({
@@ -1093,8 +1093,8 @@ describe('VS Code extension host integration', () => {
   });
 
   it('imports CSV dataset into a new untitled document and preserves active editor on error', async () => {
-    const activePath = path.join(tmpDir, 'active.reactive.md');
-    const activeDoc = createMockDocument(MockUri.file(activePath), '# Keep Me', 'reactive-md', 1);
+    const activePath = path.join(tmpDir, 'active.rmd');
+    const activeDoc = createMockDocument(MockUri.file(activePath), '# Keep Me', 'rhemlet', 1);
     mockState.textDocuments = [activeDoc];
     const activeEditor = createMockEditor(activeDoc);
     mockState.activeTextEditor = activeEditor;
@@ -1104,36 +1104,36 @@ describe('VS Code extension host integration', () => {
 
     // Cancelled dialog preserves active editor.
     mockState.openDialogResult = undefined;
-    await mockState.commands.get('reactiveMd.importDataset')?.();
+    await mockState.commands.get('rhemlet.importDataset')?.();
     expect(mockState.activeTextEditor.document.getText()).toBe('# Keep Me');
 
-    // Valid CSV creates new untitled reactive-md doc.
+    // Valid CSV creates new untitled rhemlet doc.
     const csvPath = path.join(tmpDir, 'sales.csv');
     writeFileSync(csvPath, 'region,amount\nNorth,120\nSouth,80\n', 'utf8');
     mockState.openDialogResult = [MockUri.file(csvPath)];
-    await mockState.commands.get('reactiveMd.importDataset')?.();
+    await mockState.commands.get('rhemlet.importDataset')?.();
 
     expect(mockState.activeTextEditor.document.uri.scheme).toBe('untitled');
-    expect(mockState.activeTextEditor.document.languageId).toBe('reactive-md');
+    expect(mockState.activeTextEditor.document.languageId).toBe('rhemlet');
     expect(mockState.activeTextEditor.document.getText()).toContain('sales');
     expect(activeDoc.getText()).toBe('# Keep Me');
 
     // Read error leaves active editor untouched and displays error message.
     const editorBeforeErr = mockState.activeTextEditor;
     mockState.openDialogResult = [MockUri.file(path.join(tmpDir, 'missing.csv'))];
-    await mockState.commands.get('reactiveMd.importDataset')?.();
+    await mockState.commands.get('rhemlet.importDataset')?.();
     expect(mockState.activeTextEditor).toBe(editorBeforeErr);
     expect(mockState.errorMessages.some((m) => /Failed to read dataset file/i.test(m))).toBe(true);
   });
 
   it('blocks project extensions and ignores custom pdf.executablePath in Restricted Mode', async () => {
     mockState.isTrusted = false;
-    mockState.config.set('reactiveMd.projectExtensions.enabled', true);
-    mockState.config.set('reactiveMd.pdf.executablePath', '/custom/chromium');
+    mockState.config.set('rhemlet.projectExtensions.enabled', true);
+    mockState.config.set('rhemlet.pdf.executablePath', '/custom/chromium');
 
     await activate(makeExtensionContext(storageDir) as never);
 
-    const cfg = readReactiveMdConfig(MockUri.file(path.join(tmpDir, 'doc.reactive.md')) as never);
+    const cfg = readRhemletConfig(MockUri.file(path.join(tmpDir, 'doc.rmd')) as never);
     expect(cfg.isTrusted).toBe(false);
     expect(cfg.projectExtensions.enabled).toBe(false);
     expect(cfg.projectExtensions.blockedByTrust).toBe(true);
@@ -1141,17 +1141,17 @@ describe('VS Code extension host integration', () => {
     expect(cfg.pdfExecutableBlockedByTrust).toBe(true);
 
     // Enable command must refuse in Restricted Mode.
-    await mockState.commands.get('reactiveMd.enableProjectExtensions')?.();
+    await mockState.commands.get('rhemlet.enableProjectExtensions')?.();
     expect(mockState.errorMessages.some((m) => /Restricted Mode/i.test(m))).toBe(true);
 
     // Reload command must refuse in Restricted Mode.
     mockState.errorMessages = [];
-    await mockState.commands.get('reactiveMd.reloadProjectExtensions')?.();
+    await mockState.commands.get('rhemlet.reloadProjectExtensions')?.();
     expect(mockState.errorMessages.some((m) => /Restricted Mode/i.test(m))).toBe(true);
   });
 
   it('P1-2 + P2-5: exports locked revision consistently with preview stateSnapshot when edited during save dialog', async () => {
-    const docPath = path.join(tmpDir, 'export-lock.reactive.md');
+    const docPath = path.join(tmpDir, 'export-lock.rmd');
     const outPath = path.join(tmpDir, 'export-lock.html');
     const v1Source = [
       '# Locked Report V1',
@@ -1168,7 +1168,7 @@ describe('VS Code extension host integration', () => {
       'Rate value: {{ rate }}',
     ].join('\n');
 
-    const doc = createMockDocument(MockUri.file(docPath), v1Source, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), v1Source, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     const editor = createMockEditor(doc);
     mockState.activeTextEditor = editor;
@@ -1194,7 +1194,7 @@ describe('VS Code extension host integration', () => {
 
     try {
       await activate(makeExtensionContext(storageDir) as never);
-      await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+      await mockState.commands.get('rhemlet.openPreviewToSide')?.();
 
       expect(mockState.createdPanels).toHaveLength(1);
       const panel = mockState.createdPanels[0];
@@ -1216,7 +1216,7 @@ describe('VS Code extension host integration', () => {
         mockState.events.onDidChange.fire({ document: doc });
       };
 
-      await mockState.commands.get('reactiveMd.exportInteractiveHtml')?.();
+      await mockState.commands.get('rhemlet.exportInteractiveHtml')?.();
 
       const html = readFileSync(outPath, 'utf8');
       // Export MUST contain locked V1 content + live preview parameter rate=42 (never V2!).
@@ -1236,18 +1236,18 @@ describe('VS Code extension host integration', () => {
       { name: 'first', uri: first, index: 0 },
       { name: 'second', uri: second, index: 1 },
     ];
-    const doc = createMockDocument(MockUri.file(path.join(second.fsPath, 'a.reactive.md')), '# Hello', 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(path.join(second.fsPath, 'a.rmd')), '# Hello', 'rhemlet', 1);
     mockState.textDocuments = [doc];
     mockState.activeTextEditor = createMockEditor(doc);
     await activate(makeExtensionContext(storageDir) as never);
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
     const panel = mockState.createdPanels[0];
     const page = panel.webview.html;
     const refresh = vi.spyOn(PreviewManager.prototype, 'refreshProjectRoot');
     try {
       mockState.events.onDidConfig.fire({
         affectsConfiguration: (section, scope) =>
-          section === 'reactiveMd' || (section === 'reactiveMd.projectExtensions' && (!scope || scope === first)),
+          section === 'rhemlet' || (section === 'rhemlet.projectExtensions' && (!scope || scope === first)),
       });
       await waitFor(() => refresh.mock.calls.some(([root]) => root === first.fsPath));
       expect(refresh).not.toHaveBeenCalledWith(second.fsPath);
@@ -1260,9 +1260,9 @@ describe('VS Code extension host integration', () => {
   it('P2-4: refreshes diagnostics and preview snapshot immediately after enabling project extensions without editing source', async () => {
     linkProjectPackages(tmpDir);
     const discountFixtureDir = path.resolve(
-      repoRoot,
-      '..',
-      'ReactiveMD',
+      ['Rhemlet', 'ReactiveMD']
+        .map((name) => path.resolve(repoRoot, '..', name))
+        .find((dir) => existsSync(dir)) ?? path.resolve(repoRoot, '..', 'Rhemlet'),
       'examples',
       'p4-discount-selector',
     );
@@ -1275,7 +1275,7 @@ describe('VS Code extension host integration', () => {
       'utf8',
     );
 
-    const docPath = path.join(tmpDir, 'discount.reactive.md');
+    const docPath = path.join(tmpDir, 'discount.rmd');
     const source = [
       '# Quote Builder',
       '',
@@ -1284,7 +1284,7 @@ describe('VS Code extension host integration', () => {
       'Selected rate: {{ rate }}%',
     ].join('\n');
 
-    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), source, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     const editor = createMockEditor(doc);
     mockState.activeTextEditor = editor;
@@ -1297,7 +1297,7 @@ describe('VS Code extension host integration', () => {
       ),
     );
 
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
     const panel = mockState.createdPanels[0];
     panel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
     await waitFor(() =>
@@ -1317,7 +1317,7 @@ describe('VS Code extension host integration', () => {
 
     // Clear recorded messages and enable project extensions WITHOUT editing `doc`.
     panel.webview.postedMessages.length = 0;
-    await mockState.commands.get('reactiveMd.enableProjectExtensions')?.();
+    await mockState.commands.get('rhemlet.enableProjectExtensions')?.();
 
     await waitFor(() => (mockState.diagnosticsMap.get(doc.uri.toString()) ?? []).length === 0);
     expect(mockState.diagnosticsMap.get(doc.uri.toString())).toEqual([]);
@@ -1341,12 +1341,12 @@ describe('VS Code extension host integration', () => {
     ).toBe(false);
     expect(afterSnapshot.doc.hostConfigKey).not.toBe(beforeSnapshot.doc.hostConfigKey);
     const page = panel.webview.html;
-    await mockState.commands.get('reactiveMd.reloadProjectExtensions')?.();
+    await mockState.commands.get('rhemlet.reloadProjectExtensions')?.();
     expect(panel.webview.html).toBe(page);
   }, 120_000);
 
   it('keeps previews current and reports only warnings for an unfinished panel across edits and reopen', async () => {
-    const docPath = path.join(tmpDir, 'render-state.reactive.md');
+    const docPath = path.join(tmpDir, 'render-state.rmd');
     const broken = [
       '# Broken Panel',
       '',
@@ -1361,7 +1361,7 @@ describe('VS Code extension host integration', () => {
       '</panel>',
     ].join('\n');
 
-    const doc = createMockDocument(MockUri.file(docPath), broken, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), broken, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     const editor = createMockEditor(doc);
     mockState.activeTextEditor = editor;
@@ -1372,7 +1372,7 @@ describe('VS Code extension host integration', () => {
 
     const diagnostics = mockState.diagnosticsMap.get(doc.uri.toString())!;
     expect(diagnostics.every(d => d.severity === 1)).toBe(true);
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
     const panel1 = mockState.createdPanels[0];
     panel1.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
     await waitFor(() =>
@@ -1420,7 +1420,7 @@ describe('VS Code extension host integration', () => {
 
     // Reopening uses the same tolerant snapshot.
     panel1.dispose();
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
     expect(mockState.createdPanels).toHaveLength(2);
     const panel2 = mockState.createdPanels[1];
     panel2.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
@@ -1434,7 +1434,7 @@ describe('VS Code extension host integration', () => {
     expect(reopenMsg.stale).toBe(false);
   });
 
-  it('registers ReactiveMD custom editor as an option for *.reactive.md, syncs live previews, navigates source, and cleans up', async () => {
+  it('registers Rhemlet custom editor as an option for *.rmd, syncs live previews, navigates source, and cleans up', async () => {
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
       contributes: {
         customEditors: Array<{
@@ -1447,14 +1447,14 @@ describe('VS Code extension host integration', () => {
       menus?: unknown;
     };
     const customEditors = pkg.contributes.customEditors ?? [];
-    const manifestEntry = customEditors.find((e) => e.viewType === 'reactiveMd.editor');
+    const manifestEntry = customEditors.find((e) => e.viewType === 'rhemlet.editor');
     expect(manifestEntry).toBeDefined();
     expect(manifestEntry?.displayName).toBe('Interactive Preview');
     expect(manifestEntry?.priority).toBe('option');
-    expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.reactive.md' }]);
+    expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.rmd' }]);
 
     const vscode = await import('vscode');
-    const docPath = path.join(tmpDir, 'custom-editor.reactive.md');
+    const docPath = path.join(tmpDir, 'custom-editor.rmd');
     const source = [
       '# Live Custom Editor',
       '',
@@ -1462,15 +1462,15 @@ describe('VS Code extension host integration', () => {
       '',
       'Units doubled: {{ units * 2 }}',
     ].join('\n');
-    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), source, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     mockState.activeTextEditor = undefined;
     mockState.visibleTextEditors = [];
-    mockState.activeTabInput = { viewType: 'reactiveMd.editor', uri: doc.uri };
+    mockState.activeTabInput = { viewType: 'rhemlet.editor', uri: doc.uri };
 
     await activate(makeExtensionContext(storageDir) as never);
 
-    const registration = mockState.customEditorProviders.get('reactiveMd.editor');
+    const registration = mockState.customEditorProviders.get('rhemlet.editor');
     expect(registration).toBeDefined();
     expect(registration?.options).toMatchObject({
       webviewOptions: { retainContextWhenHidden: true },
@@ -1478,8 +1478,8 @@ describe('VS Code extension host integration', () => {
 
     const panelStart = mockState.createdPanels.length;
     vscode.window.createWebviewPanel(
-      'reactiveMd.editor',
-      'custom-editor.reactive.md',
+      'rhemlet.editor',
+      'custom-editor.rmd',
       vscode.ViewColumn.Active,
       { enableScripts: true },
     );
@@ -1498,7 +1498,7 @@ describe('VS Code extension host integration', () => {
       ),
     );
     await waitFor(
-      () => mockState.contextValues.get('reactiveMd.customEditorActive') === true,
+      () => mockState.contextValues.get('rhemlet.customEditorActive') === true,
     );
 
     const initialMsg = [...customPanel.webview.postedMessages]
@@ -1531,7 +1531,7 @@ describe('VS Code extension host integration', () => {
 
     // Opening standalone preview alongside custom editor keeps both views live.
     const beforeStandalone = mockState.createdPanels.length;
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
     expect(mockState.createdPanels.length).toBe(beforeStandalone + 1);
     const sidePanel = mockState.createdPanels[mockState.createdPanels.length - 1];
     sidePanel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
@@ -1542,7 +1542,7 @@ describe('VS Code extension host integration', () => {
     );
 
     // Calling openPreviewToSide again reuses existing standalone panel (no duplicate).
-    await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+    await mockState.commands.get('rhemlet.openPreviewToSide')?.();
     expect(mockState.createdPanels.length).toBe(beforeStandalone + 1);
 
     const updatedSource = `${source}\n\nExtra line: {{ units + 1 }}\n`;
@@ -1580,7 +1580,7 @@ describe('VS Code extension host integration', () => {
     mockState.activeTabInput = undefined;
     mockState.events.onDidChangeTabs.fire({});
     await waitFor(
-      () => mockState.contextValues.get('reactiveMd.customEditorActive') === false,
+      () => mockState.contextValues.get('rhemlet.customEditorActive') === false,
     );
 
     sidePanel.dispose();
@@ -1588,7 +1588,7 @@ describe('VS Code extension host integration', () => {
 
   it('exports current preview values from a focused custom editor without an active text editor', async () => {
     const vscode = await import('vscode');
-    const docPath = path.join(tmpDir, 'custom-export.reactive.md');
+    const docPath = path.join(tmpDir, 'custom-export.rmd');
     const outPath = path.join(tmpDir, 'custom-export.html');
     const source = [
       '# Custom Editor Export',
@@ -1598,16 +1598,16 @@ describe('VS Code extension host integration', () => {
       'Rate value: {{ rate }}',
     ].join('\n');
 
-    const doc = createMockDocument(MockUri.file(docPath), source, 'reactive-md', 1);
+    const doc = createMockDocument(MockUri.file(docPath), source, 'rhemlet', 1);
     mockState.textDocuments = [doc];
     mockState.activeTextEditor = undefined;
     mockState.visibleTextEditors = [];
-    mockState.activeTabInput = { viewType: 'reactiveMd.editor', uri: doc.uri };
+    mockState.activeTabInput = { viewType: 'rhemlet.editor', uri: doc.uri };
 
     const panelStart = mockState.createdPanels.length;
     vscode.window.createWebviewPanel(
-      'reactiveMd.editor',
-      'custom-export.reactive.md',
+      'rhemlet.editor',
+      'custom-export.rmd',
       vscode.ViewColumn.Active,
       { enableScripts: true },
     );
@@ -1634,14 +1634,14 @@ describe('VS Code extension host integration', () => {
 
     try {
       await activate(makeExtensionContext(storageDir) as never);
-      const registration = mockState.customEditorProviders.get('reactiveMd.editor');
+      const registration = mockState.customEditorProviders.get('rhemlet.editor');
       expect(registration).toBeDefined();
       await registration!.provider.resolveCustomTextEditor(doc, customPanel, CANCEL_TOKEN);
 
       customPanel.webview.receiveMessage({ type: 'ready', protocolVersion: 1 });
       await waitFor(() => controller.getState().runtime !== null);
       await waitFor(
-        () => mockState.contextValues.get('reactiveMd.customEditorActive') === true,
+        () => mockState.contextValues.get('rhemlet.customEditorActive') === true,
       );
 
       mockState.quickPickResult = (items: Array<{ value: string }>) =>
@@ -1649,7 +1649,7 @@ describe('VS Code extension host integration', () => {
       mockState.saveDialogResult = MockUri.file(outPath);
 
       expect(mockState.activeTextEditor).toBeUndefined();
-      await mockState.commands.get('reactiveMd.exportInteractiveHtml')?.();
+      await mockState.commands.get('rhemlet.exportInteractiveHtml')?.();
 
       expect(mockState.errorMessages).toEqual([]);
       const html = readFileSync(outPath, 'utf8');
@@ -1666,10 +1666,10 @@ describe('VS Code extension host integration', () => {
     mkdirSync(guidesDir, { recursive: true });
     mkdirSync(refDir, { recursive: true });
 
-    const enPath = path.join(guidesDir, 'local-guide-en.reactive.md');
+    const enPath = path.join(guidesDir, 'local-guide-en.rmd');
     const chPath = path.join(guidesDir, 'local-guide-ch.md');
     const refPath = path.join(refDir, 'syntax.md');
-    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'rmd-vscode-link-outside-'));
+    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-link-outside-'));
     const outsidePath = path.join(outsideDir, 'secret.md');
     writeFileSync(enPath, '**English** · [中文](local-guide-ch.md)\n');
     writeFileSync(chPath, '# 中文\n');
@@ -1686,7 +1686,7 @@ describe('VS Code extension host integration', () => {
       const doc = createMockDocument(
         MockUri.file(enPath),
         '**English** · [中文](local-guide-ch.md)\n',
-        'reactive-md',
+        'rhemlet',
         1,
       );
       mockState.textDocuments = [doc];
@@ -1694,7 +1694,7 @@ describe('VS Code extension host integration', () => {
       mockState.visibleTextEditors = [mockState.activeTextEditor];
 
       await activate(makeExtensionContext(storageDir) as never);
-      await mockState.commands.get('reactiveMd.openPreviewToSide')?.();
+      await mockState.commands.get('rhemlet.openPreviewToSide')?.();
 
       const panel = mockState.createdPanels[mockState.createdPanels.length - 1];
       expect(panel).toBeDefined();

@@ -1,11 +1,11 @@
 /**
- * VS Code extension entry point for ReactiveMD.
+ * VS Code extension entry point for Rhemlet.
  */
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ProjectManager } from './project/project-manager';
-import { ReactiveMdLanguageService } from './service/language-service';
+import { RhemletLanguageService } from './service/language-service';
 import { WorkerClient } from './service/worker-client';
 import {
   publishAnalysisOutcome,
@@ -13,17 +13,17 @@ import {
   registerCommands,
   type CommandDependencies,
 } from './vscode/commands';
-import { registerReactiveMdCustomEditor } from './vscode/custom-editor';
+import { registerRhemletCustomEditor } from './vscode/custom-editor';
 import {
   buildWorkspaceProjectConfig,
-  readReactiveMdConfig,
+  readRhemletConfig,
   resolveWorkspaceRoot,
   toWorkerRuntimeOptions,
 } from './vscode/config';
 import { PreviewManager } from './vscode/preview-manager';
 import {
   clearDiagnostics,
-  isReactiveMdDocument,
+  isRhemletDocument,
   registerLanguageProviders,
 } from './vscode/providers';
 
@@ -31,7 +31,7 @@ interface ExtensionRuntimeState {
   readonly outputChannel: vscode.OutputChannel;
   readonly diagnostics: vscode.DiagnosticCollection;
   readonly workerClient: WorkerClient;
-  readonly languageService: ReactiveMdLanguageService;
+  readonly languageService: RhemletLanguageService;
   readonly projectManager: ProjectManager;
   readonly previewManager: PreviewManager;
   readonly watchers: Map<string, vscode.FileSystemWatcher[]>;
@@ -78,7 +78,7 @@ function setupWatchersForFolder(
   const rootKey = folder.uri.fsPath;
   disposeWatchersForRoot(state, rootKey);
 
-  const cfg = readReactiveMdConfig(folder.uri);
+  const cfg = readRhemletConfig(folder.uri);
   if (!cfg.isTrusted || !cfg.projectExtensions.enabled) {
     return;
   }
@@ -109,8 +109,8 @@ async function analyzeDocument(
   document: vscode.TextDocument,
   mode: 'open' | 'update',
 ): Promise<void> {
-  if (!isReactiveMdDocument(document)) return;
-  const cfg = readReactiveMdConfig(document.uri);
+  if (!isRhemletDocument(document)) return;
+  const cfg = readRhemletConfig(document.uri);
   const workspaceRoot = resolveWorkspaceRoot(document.uri);
   const uriString = document.uri.toString();
   const runtimeOptions = toWorkerRuntimeOptions(cfg);
@@ -162,8 +162,8 @@ async function reloadWorkspaceFolder(
 async function syncAllWorkspaceFolders(state: ExtensionRuntimeState, event?: vscode.ConfigurationChangeEvent): Promise<void> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   for (const folder of folders) {
-    if (event && !event.affectsConfiguration('reactiveMd.projectExtensions', folder.uri)) continue;
-    const cfg = readReactiveMdConfig(folder.uri);
+    if (event && !event.affectsConfiguration('rhemlet.projectExtensions', folder.uri)) continue;
+    const cfg = readRhemletConfig(folder.uri);
     if (cfg.isTrusted && cfg.projectExtensions.enabled) {
       await reloadWorkspaceFolder(state, folder);
     } else {
@@ -177,13 +177,13 @@ async function syncAllWorkspaceFolders(state: ExtensionRuntimeState, event?: vsc
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
-  const outputChannel = vscode.window.createOutputChannel('ReactiveMD');
-  const diagnostics = vscode.languages.createDiagnosticCollection('reactive-md');
+  const outputChannel = vscode.window.createOutputChannel('Rhemlet');
+  const diagnostics = vscode.languages.createDiagnosticCollection('rhemlet');
   const workerScript = path.join(context.extensionPath, 'dist', 'worker', 'analysis-worker.mjs');
   const workerClient = new WorkerClient({ workerScript });
 
-  const initialConfig = readReactiveMdConfig();
-  const languageService = new ReactiveMdLanguageService({
+  const initialConfig = readRhemletConfig();
+  const languageService = new RhemletLanguageService({
     transport: workerClient,
     defaultRuntimeOptions: toWorkerRuntimeOptions(initialConfig),
     defaultLocale: initialConfig.locale,
@@ -225,7 +225,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
   registerCommands(commandDeps);
-  registerReactiveMdCustomEditor(commandDeps);
+  registerRhemletCustomEditor(commandDeps);
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((doc) => {
@@ -235,7 +235,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void analyzeDocument(state, event.document, 'update');
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
-      if (!isReactiveMdDocument(doc)) return;
+      if (!isRhemletDocument(doc)) return;
       const uriString = doc.uri.toString();
       clearDiagnostics(diagnostics, doc.uri);
       void languageService.closeDocument(uriString);
@@ -245,8 +245,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.window.onDidChangeTextEditorSelection((event) => {
       const doc = event.textEditor.document;
-      if (!isReactiveMdDocument(doc)) return;
-      const cfg = readReactiveMdConfig(doc.uri);
+      if (!isRhemletDocument(doc)) return;
+      const cfg = readRhemletConfig(doc.uri);
       if (!cfg.syncScroll) return;
       const selection = event.selections[0];
       if (!selection) return;
@@ -258,33 +258,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       previewManager.updateTheme();
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (!event.affectsConfiguration('reactiveMd')) return;
+      if (!event.affectsConfiguration('rhemlet')) return;
 
-      const latest = readReactiveMdConfig();
+      const latest = readRhemletConfig();
       languageService.setDefaultRuntimeOptions(toWorkerRuntimeOptions(latest));
 
-      if (event.affectsConfiguration('reactiveMd.preview.colorScheme')) {
+      if (event.affectsConfiguration('rhemlet.preview.colorScheme')) {
         previewManager.updateTheme();
       }
-      if (event.affectsConfiguration('reactiveMd.preview.locale')) {
+      if (event.affectsConfiguration('rhemlet.preview.locale')) {
         previewManager.refreshAll();
       }
-      if (event.affectsConfiguration('reactiveMd.projectExtensions')) {
+      if (event.affectsConfiguration('rhemlet.projectExtensions')) {
         void syncAllWorkspaceFolders(state, event);
       }
       if (
-        event.affectsConfiguration('reactiveMd.compiler.backend') ||
-        event.affectsConfiguration('reactiveMd.preview.locale')
+        event.affectsConfiguration('rhemlet.compiler.backend') ||
+        event.affectsConfiguration('rhemlet.preview.locale')
       ) {
         for (const doc of vscode.workspace.textDocuments) {
-          if (isReactiveMdDocument(doc)) {
+          if (isRhemletDocument(doc)) {
             void analyzeDocument(state, doc, 'update');
           }
         }
       }
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
-      outputChannel.appendLine('[trust] Workspace trust granted; syncing ReactiveMD configuration.');
+      outputChannel.appendLine('[trust] Workspace trust granted; syncing Rhemlet configuration.');
       void syncAllWorkspaceFolders(state);
     }),
     vscode.workspace.onDidChangeWorkspaceFolders((event) => {
@@ -297,7 +297,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         });
       }
       for (const added of event.added) {
-        const cfg = readReactiveMdConfig(added.uri);
+        const cfg = readRhemletConfig(added.uri);
         if (cfg.isTrusted && cfg.projectExtensions.enabled) {
           void reloadWorkspaceFolder(state, added);
         }
@@ -308,10 +308,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // Load enabled trusted project extensions first so initial analyses use them.
   await syncAllWorkspaceFolders(state);
 
-  // Analyze already-open reactive-md documents immediately on activation.
+  // Analyze already-open rhemlet documents immediately on activation.
   await Promise.all(
     vscode.workspace.textDocuments
-      .filter((doc) => isReactiveMdDocument(doc))
+      .filter((doc) => isRhemletDocument(doc))
       .map((doc) => analyzeDocument(state, doc, 'open')),
   );
 }

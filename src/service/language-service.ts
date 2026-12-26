@@ -1,5 +1,5 @@
 /**
- * Editor-agnostic ReactiveMD language service.
+ * Editor-agnostic Rhemlet language service.
  *
  * Contains zero `vscode` or Node runtime imports so the same service can power
  * the VS Code extension host, standalone tests, or a future LSP server.
@@ -22,12 +22,12 @@ import {
   type LocalDocumentSymbol,
   type LocalSymbolLocation,
   type LocalSymbolReference,
-} from 'reactive-md/authoring';
+} from '@rhemlet/engine/authoring';
 
 export type LocalDocument = NonNullable<Parameters<typeof localDocumentSymbols>[1]>;
-import { localCompileOptionsKey } from 'reactive-md/compiler/session';
-import { defaultPreset } from 'reactive-md/presets/default';
-import { createLocalConfig } from 'reactive-md/sdk';
+import { localCompileOptionsKey } from '@rhemlet/engine/compiler/session';
+import { defaultPreset } from '@rhemlet/engine/presets/default';
+import { createLocalConfig } from '@rhemlet/engine/sdk';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
 
 export const DEFAULT_HOST_CONFIG_KEY: string = createLocalConfig({ presets: [defaultPreset] }).key;
@@ -51,7 +51,7 @@ import type { AnalysisTransport } from './worker-client';
 
 export type NormalizedDiagnostic = UnifiedDiagnostic;
 
-export interface ReactiveMdLanguageServiceOptions {
+export interface RhemletLanguageServiceOptions {
   readonly transport: AnalysisTransport;
   readonly defaultRuntimeOptions?: WorkerRuntimeOptions;
   readonly defaultLocale?: PreviewLocale;
@@ -224,7 +224,7 @@ function toEngineDiagnostic(diag: NormalizedDiagnostic, source: string): Diagnos
   };
 }
 
-export class ReactiveMdLanguageService {
+export class RhemletLanguageService {
   private readonly transport: AnalysisTransport;
   private defaultRuntimeOptions: WorkerRuntimeOptions;
   private readonly defaultLocale: PreviewLocale;
@@ -234,7 +234,7 @@ export class ReactiveMdLanguageService {
   private readonly defaultConfigKey: string;
   private openSeq = 0;
 
-  constructor(options: ReactiveMdLanguageServiceOptions) {
+  constructor(options: RhemletLanguageServiceOptions) {
     this.transport = options.transport;
     this.defaultRuntimeOptions = { ...(options.defaultRuntimeOptions ?? {}) };
     this.defaultLocale = options.defaultLocale ?? 'en';

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "ReactiveMD",
-  "scopeName": "text.html.markdown.reactive-md",
+  "name": "Rhemlet",
+  "scopeName": "text.html.markdown.rhemlet",
   "patterns": [
     {
       "include": "#fenced-code-block"
@@ -54,7 +54,7 @@
               "name": "punctuation.definition.markdown"
             }
           },
-          "contentName": "meta.embedded.block.code.reactive-md"
+          "contentName": "meta.embedded.block.code.rhemlet"
         },
         {
           "name": "markup.fenced_code.block.markdown",
@@ -76,7 +76,7 @@
               "name": "punctuation.definition.markdown"
             }
           },
-          "contentName": "meta.embedded.block.code.reactive-md"
+          "contentName": "meta.embedded.block.code.rhemlet"
         }
       ]
     },
@@ -96,17 +96,17 @@
       }
     },
     "math-block": {
-      "name": "meta.embedded.block.math.reactive-md",
+      "name": "meta.embedded.block.math.rhemlet",
       "begin": "\\$\\$",
       "beginCaptures": {
         "0": {
-          "name": "punctuation.definition.math.begin.reactive-md"
+          "name": "punctuation.definition.math.begin.rhemlet"
         }
       },
       "end": "\\$\\$",
       "endCaptures": {
         "0": {
-          "name": "punctuation.definition.math.end.reactive-md"
+          "name": "punctuation.definition.math.end.rhemlet"
         }
       },
       "patterns": [
@@ -116,17 +116,17 @@
       ]
     },
     "math-inline": {
-      "name": "meta.embedded.inline.math.reactive-md",
+      "name": "meta.embedded.inline.math.rhemlet",
       "begin": "(?<![\\\\$])\\$(?![\\s$])",
       "beginCaptures": {
         "0": {
-          "name": "punctuation.definition.math.begin.reactive-md"
+          "name": "punctuation.definition.math.begin.rhemlet"
         }
       },
       "end": "(?<![\\\\\\s$])\\$(?![$0-9])",
       "endCaptures": {
         "0": {
-          "name": "punctuation.definition.math.end.reactive-md"
+          "name": "punctuation.definition.math.end.rhemlet"
         }
       },
       "patterns": [
@@ -160,7 +160,7 @@
       ]
     },
     "html-comment": {
-      "name": "comment.block.html.reactive-md",
+      "name": "comment.block.html.rhemlet",
       "begin": "<!--",
       "beginCaptures": {
         "0": {
@@ -175,47 +175,47 @@
       },
       "patterns": [
         {
-          "name": "meta.directive.reactive-md",
-          "match": "\\breactive-md\\s*:\\s*[^\\r\\n-]+(?:-[^\\r\\n-]+)*"
+          "name": "meta.directive.rhemlet",
+          "match": "\\brhemlet\\s*:\\s*[^\\r\\n-]+(?:-[^\\r\\n-]+)*"
         }
       ]
     },
     "reactive-closing-tag": {
-      "name": "meta.tag.reactive-md",
+      "name": "meta.tag.rhemlet",
       "match": "(</)\\s*(?:(computed|const|external|dataset|macro|use|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge|callout|kpi|formula|live-value)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))\\s*(>)",
       "captures": {
         "1": {
-          "name": "punctuation.definition.tag.begin.reactive-md"
+          "name": "punctuation.definition.tag.begin.rhemlet"
         },
         "2": {
-          "name": "entity.name.tag.builtin.reactive-md"
+          "name": "entity.name.tag.builtin.rhemlet"
         },
         "3": {
-          "name": "entity.name.tag.custom.reactive-md"
+          "name": "entity.name.tag.custom.rhemlet"
         },
         "4": {
-          "name": "punctuation.definition.tag.end.reactive-md"
+          "name": "punctuation.definition.tag.end.rhemlet"
         }
       }
     },
     "reactive-opening-tag": {
-      "name": "meta.tag.reactive-md",
+      "name": "meta.tag.rhemlet",
       "begin": "(<)(?:(computed|const|external|dataset|macro|use|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge|callout|kpi|formula|live-value)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))(?=\\s|/?>|$)",
       "beginCaptures": {
         "1": {
-          "name": "punctuation.definition.tag.begin.reactive-md"
+          "name": "punctuation.definition.tag.begin.rhemlet"
         },
         "2": {
-          "name": "entity.name.tag.builtin.reactive-md"
+          "name": "entity.name.tag.builtin.rhemlet"
         },
         "3": {
-          "name": "entity.name.tag.custom.reactive-md"
+          "name": "entity.name.tag.custom.rhemlet"
         }
       },
       "end": "(/?>)",
       "endCaptures": {
         "1": {
-          "name": "punctuation.definition.tag.end.reactive-md"
+          "name": "punctuation.definition.tag.end.rhemlet"
         }
       },
       "patterns": [
@@ -227,26 +227,26 @@
     "reactive-attribute": {
       "patterns": [
         {
-          "name": "meta.attribute.reactive-md",
+          "name": "meta.attribute.rhemlet",
           "begin": "([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*(=)\\s*(\")",
           "beginCaptures": {
             "1": {
-              "name": "entity.other.attribute-name.reactive-md"
+              "name": "entity.other.attribute-name.rhemlet"
             },
             "2": {
-              "name": "punctuation.separator.key-value.reactive-md"
+              "name": "punctuation.separator.key-value.rhemlet"
             },
             "3": {
-              "name": "punctuation.definition.string.begin.reactive-md"
+              "name": "punctuation.definition.string.begin.rhemlet"
             }
           },
           "end": "(\")",
           "endCaptures": {
             "1": {
-              "name": "punctuation.definition.string.end.reactive-md"
+              "name": "punctuation.definition.string.end.rhemlet"
             }
           },
-          "contentName": "string.quoted.double.reactive-md",
+          "contentName": "string.quoted.double.rhemlet",
           "patterns": [
             {
               "include": "#interpolation"
@@ -254,26 +254,26 @@
           ]
         },
         {
-          "name": "meta.attribute.reactive-md",
+          "name": "meta.attribute.rhemlet",
           "begin": "([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*(=)\\s*(')",
           "beginCaptures": {
             "1": {
-              "name": "entity.other.attribute-name.reactive-md"
+              "name": "entity.other.attribute-name.rhemlet"
             },
             "2": {
-              "name": "punctuation.separator.key-value.reactive-md"
+              "name": "punctuation.separator.key-value.rhemlet"
             },
             "3": {
-              "name": "punctuation.definition.string.begin.reactive-md"
+              "name": "punctuation.definition.string.begin.rhemlet"
             }
           },
           "end": "(')",
           "endCaptures": {
             "1": {
-              "name": "punctuation.definition.string.end.reactive-md"
+              "name": "punctuation.definition.string.end.rhemlet"
             }
           },
-          "contentName": "string.quoted.single.reactive-md",
+          "contentName": "string.quoted.single.rhemlet",
           "patterns": [
             {
               "include": "#interpolation"
@@ -281,38 +281,38 @@
           ]
         },
         {
-          "name": "meta.attribute.reactive-md",
+          "name": "meta.attribute.rhemlet",
           "match": "([a-zA-Z_:][a-zA-Z0-9_.:-]*)\\s*(=)\\s*([^\\s\"'=<>`/]+)",
           "captures": {
             "1": {
-              "name": "entity.other.attribute-name.reactive-md"
+              "name": "entity.other.attribute-name.rhemlet"
             },
             "2": {
-              "name": "punctuation.separator.key-value.reactive-md"
+              "name": "punctuation.separator.key-value.rhemlet"
             },
             "3": {
-              "name": "string.unquoted.reactive-md"
+              "name": "string.unquoted.rhemlet"
             }
           }
         },
         {
-          "name": "entity.other.attribute-name.reactive-md",
+          "name": "entity.other.attribute-name.rhemlet",
           "match": "[a-zA-Z_:][a-zA-Z0-9_.:-]*"
         }
       ]
     },
     "interpolation": {
-      "name": "meta.embedded.expression.reactive-md",
+      "name": "meta.embedded.expression.rhemlet",
       "begin": "\\{\\{",
       "beginCaptures": {
         "0": {
-          "name": "punctuation.section.embedded.begin.reactive-md"
+          "name": "punctuation.section.embedded.begin.rhemlet"
         }
       },
       "end": "\\}\\}",
       "endCaptures": {
         "0": {
-          "name": "punctuation.section.embedded.end.reactive-md"
+          "name": "punctuation.section.embedded.end.rhemlet"
         }
       },
       "patterns": [
@@ -345,23 +345,23 @@
     "expr-string": {
       "patterns": [
         {
-          "name": "string.quoted.single.expression.reactive-md",
+          "name": "string.quoted.single.expression.rhemlet",
           "begin": "'",
           "end": "'",
           "patterns": [
             {
-              "name": "constant.character.escape.reactive-md",
+              "name": "constant.character.escape.rhemlet",
               "match": "\\\\."
             }
           ]
         },
         {
-          "name": "string.quoted.double.expression.reactive-md",
+          "name": "string.quoted.double.expression.rhemlet",
           "begin": "\"",
           "end": "\"",
           "patterns": [
             {
-              "name": "constant.character.escape.reactive-md",
+              "name": "constant.character.escape.rhemlet",
               "match": "\\\\."
             }
           ]
@@ -369,55 +369,55 @@
       ]
     },
     "expr-number": {
-      "name": "constant.numeric.expression.reactive-md",
+      "name": "constant.numeric.expression.rhemlet",
       "match": "\\b\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
     },
     "expr-constant": {
-      "name": "constant.language.expression.reactive-md",
+      "name": "constant.language.expression.rhemlet",
       "match": "\\b(?:true|false|null)\\b"
     },
     "expr-item-index": {
       "match": "\\b(item|index)\\b",
       "captures": {
         "1": {
-          "name": "variable.language.expression.reactive-md"
+          "name": "variable.language.expression.rhemlet"
         }
       }
     },
     "expr-function": {
-      "name": "support.function.expression.reactive-md",
+      "name": "support.function.expression.rhemlet",
       "match": "\\b(?:filter|map|sortBy|summarize|lookup|row|column|abs|sqrt|floor|ceil|round|sin|cos|tan|asin|acos|atan|exp|log|min|max|pow|clamp|len|contains|range|sum|average|minOf|maxOf|join|split|number|string|trim|lower|upper|startsWith|endsWith|replace|slice|ifBlank|formatNumber|formatPercent|formatScientific|formatCurrency|formatDate|dateCompare|dateDiff|dateAdd)(?=\\s*\\()"
     },
     "expr-operator": {
       "patterns": [
         {
-          "name": "keyword.operator.comparison.reactive-md",
+          "name": "keyword.operator.comparison.rhemlet",
           "match": "===|!==|==|!=|<=|>="
         },
         {
-          "name": "keyword.operator.logical.reactive-md",
+          "name": "keyword.operator.logical.rhemlet",
           "match": "&&|\\|\\||\\?\\?|!"
         },
         {
-          "name": "keyword.operator.ternary.reactive-md",
+          "name": "keyword.operator.ternary.rhemlet",
           "match": "\\?|:"
         },
         {
-          "name": "keyword.operator.comparison.reactive-md",
+          "name": "keyword.operator.comparison.rhemlet",
           "match": "[<>]"
         },
         {
-          "name": "keyword.operator.arithmetic.reactive-md",
+          "name": "keyword.operator.arithmetic.rhemlet",
           "match": "[+\\-*/%]"
         }
       ]
     },
     "expr-punctuation": {
-      "name": "punctuation.expression.reactive-md",
+      "name": "punctuation.expression.rhemlet",
       "match": "[(),\\[\\].]"
     },
     "expr-identifier": {
-      "name": "variable.other.expression.reactive-md",
+      "name": "variable.other.expression.rhemlet",
       "match": "\\b[a-zA-Z_$][a-zA-Z0-9_$]*\\b"
     }
   }

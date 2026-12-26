@@ -1,14 +1,14 @@
 {
-  "name": "reactive-md-vscode",
-  "displayName": "ReactiveMD",
-  "description": "Edit, preview, diagnose, and export interactive ReactiveMD (.reactive.md) documents offline in VS Code.",
+  "name": "rhemlet-vscode",
+  "displayName": "Rhemlet for VS Code",
+  "description": "Edit, preview, diagnose, and export interactive Rhemlet (.rmd) documents offline in VS Code.",
   "version": "0.1.0",
-  "publisher": "reactivemd",
+  "publisher": "rhemlet",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yao1145/ReactiveMD-VSCode.git"
+    "url": "https://github.com/yao1145/Rhemlet-VSCode.git"
   },
   "engines": {
     "vscode": "^1.96.0",
@@ -21,7 +21,7 @@
     "Linters"
   ],
   "keywords": [
-    "reactivemd",
+    "rhemlet",
     "markdown",
     "interactive",
     "preview",
@@ -34,11 +34,11 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "restrictedConfigurations": [
-        "reactiveMd.projectExtensions.enabled",
-        "reactiveMd.projectExtensions.pluginDir",
-        "reactiveMd.projectExtensions.themeDir",
-        "reactiveMd.projectExtensions.extensionsEntry",
-        "reactiveMd.pdf.executablePath"
+        "rhemlet.projectExtensions.enabled",
+        "rhemlet.projectExtensions.pluginDir",
+        "rhemlet.projectExtensions.themeDir",
+        "rhemlet.projectExtensions.extensionsEntry",
+        "rhemlet.pdf.executablePath"
       ],
       "description": "Project extensions and custom browser binaries are disabled in Restricted Mode. Built-in editing, preview, and offline export remain available."
     }
@@ -46,22 +46,22 @@
   "contributes": {
     "languages": [
       {
-        "id": "reactive-md",
+        "id": "rhemlet",
         "aliases": [
-          "ReactiveMD",
-          "Reactive Markdown"
+          "Rhemlet",
+          "Rhemlet Markdown"
         ],
         "extensions": [
-          ".reactive.md"
+          ".rmd"
         ],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
       {
-        "language": "reactive-md",
-        "scopeName": "text.html.markdown.reactive-md",
-        "path": "./syntaxes/reactive-md.tmLanguage.json",
+        "language": "rhemlet",
+        "scopeName": "text.html.markdown.rhemlet",
+        "path": "./syntaxes/rhemlet.tmLanguage.json",
         "embeddedLanguages": {
           "meta.embedded.block.markdown": "markdown"
         }
@@ -69,114 +69,114 @@
     ],
     "customEditors": [
       {
-        "viewType": "reactiveMd.editor",
+        "viewType": "rhemlet.editor",
         "displayName": "Interactive Preview",
         "priority": "option",
         "selector": [
           {
-            "filenamePattern": "*.reactive.md"
+            "filenamePattern": "*.rmd"
           }
         ]
       }
     ],
     "commands": [
       {
-        "command": "reactiveMd.openPreviewToSide",
-        "title": "ReactiveMD: Open Preview to the Side",
+        "command": "rhemlet.openPreviewToSide",
+        "title": "Rhemlet: Open Preview to the Side",
         "icon": {
           "light": "media/preview-light.svg",
           "dark": "media/preview-dark.svg"
         }
       },
       {
-        "command": "reactiveMd.openPreview",
-        "title": "ReactiveMD: Open Preview"
+        "command": "rhemlet.openPreview",
+        "title": "Rhemlet: Open Preview"
       },
       {
-        "command": "reactiveMd.importDataset",
-        "title": "ReactiveMD: Import CSV / JSON Dataset"
+        "command": "rhemlet.importDataset",
+        "title": "Rhemlet: Import CSV / JSON Dataset"
       },
       {
-        "command": "reactiveMd.exportInteractiveHtml",
-        "title": "ReactiveMD: Export Interactive HTML"
+        "command": "rhemlet.exportInteractiveHtml",
+        "title": "Rhemlet: Export Interactive HTML"
       },
       {
-        "command": "reactiveMd.exportStaticHtml",
-        "title": "ReactiveMD: Export Static HTML"
+        "command": "rhemlet.exportStaticHtml",
+        "title": "Rhemlet: Export Static HTML"
       },
       {
-        "command": "reactiveMd.exportPdf",
-        "title": "ReactiveMD: Export PDF"
+        "command": "rhemlet.exportPdf",
+        "title": "Rhemlet: Export PDF"
       },
       {
-        "command": "reactiveMd.enableProjectExtensions",
-        "title": "ReactiveMD: Enable Project Extensions"
+        "command": "rhemlet.enableProjectExtensions",
+        "title": "Rhemlet: Enable Project Extensions"
       },
       {
-        "command": "reactiveMd.disableProjectExtensions",
-        "title": "ReactiveMD: Disable Project Extensions"
+        "command": "rhemlet.disableProjectExtensions",
+        "title": "Rhemlet: Disable Project Extensions"
       },
       {
-        "command": "reactiveMd.reloadProjectExtensions",
-        "title": "ReactiveMD: Reload Project Extensions"
+        "command": "rhemlet.reloadProjectExtensions",
+        "title": "Rhemlet: Reload Project Extensions"
       },
       {
-        "command": "reactiveMd.showRuntimeInfo",
-        "title": "ReactiveMD: Show Compiler & Session Info"
+        "command": "rhemlet.showRuntimeInfo",
+        "title": "Rhemlet: Show Compiler & Session Info"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "reactiveMd.openPreviewToSide",
-          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive",
+          "command": "rhemlet.openPreviewToSide",
+          "when": "editorLangId == rhemlet || rhemlet.customEditorActive",
           "group": "navigation"
         }
       ],
       "commandPalette": [
         {
-          "command": "reactiveMd.openPreviewToSide",
-          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
+          "command": "rhemlet.openPreviewToSide",
+          "when": "editorLangId == rhemlet || rhemlet.customEditorActive"
         },
         {
-          "command": "reactiveMd.openPreview",
-          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
+          "command": "rhemlet.openPreview",
+          "when": "editorLangId == rhemlet || rhemlet.customEditorActive"
         },
         {
-          "command": "reactiveMd.importDataset"
+          "command": "rhemlet.importDataset"
         },
         {
-          "command": "reactiveMd.exportInteractiveHtml",
-          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
+          "command": "rhemlet.exportInteractiveHtml",
+          "when": "editorLangId == rhemlet || rhemlet.customEditorActive"
         },
         {
-          "command": "reactiveMd.exportStaticHtml",
-          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
+          "command": "rhemlet.exportStaticHtml",
+          "when": "editorLangId == rhemlet || rhemlet.customEditorActive"
         },
         {
-          "command": "reactiveMd.exportPdf",
-          "when": "editorLangId == reactive-md || reactiveMd.customEditorActive"
+          "command": "rhemlet.exportPdf",
+          "when": "editorLangId == rhemlet || rhemlet.customEditorActive"
         },
         {
-          "command": "reactiveMd.enableProjectExtensions",
+          "command": "rhemlet.enableProjectExtensions",
           "when": "isWorkspaceTrusted"
         },
         {
-          "command": "reactiveMd.disableProjectExtensions"
+          "command": "rhemlet.disableProjectExtensions"
         },
         {
-          "command": "reactiveMd.reloadProjectExtensions",
+          "command": "rhemlet.reloadProjectExtensions",
           "when": "isWorkspaceTrusted"
         },
         {
-          "command": "reactiveMd.showRuntimeInfo"
+          "command": "rhemlet.showRuntimeInfo"
         }
       ]
     },
     "configuration": {
-      "title": "ReactiveMD",
+      "title": "Rhemlet",
       "properties": {
-        "reactiveMd.compiler.backend": {
+        "rhemlet.compiler.backend": {
           "type": "string",
           "enum": [
             "auto",
@@ -186,7 +186,7 @@
           "default": "auto",
           "description": "Compiler backend preference. 'auto' uses Wasm V3 when available and falls back to JavaScript."
         },
-        "reactiveMd.preview.colorScheme": {
+        "rhemlet.preview.colorScheme": {
           "type": "string",
           "enum": [
             "auto",
@@ -194,9 +194,9 @@
             "dark"
           ],
           "default": "auto",
-          "description": "Color scheme used in the ReactiveMD preview webview."
+          "description": "Color scheme used in the Rhemlet preview webview."
         },
-        "reactiveMd.preview.locale": {
+        "rhemlet.preview.locale": {
           "type": "string",
           "enum": [
             "auto",
@@ -204,14 +204,14 @@
             "zh"
           ],
           "default": "auto",
-          "description": "UI locale for built-in ReactiveMD controls and messages in preview and diagnostics."
+          "description": "UI locale for built-in Rhemlet controls and messages in preview and diagnostics."
         },
-        "reactiveMd.preview.syncScroll": {
+        "rhemlet.preview.syncScroll": {
           "type": "boolean",
           "default": true,
           "description": "Keep editor cursor/scroll position synchronized with preview blocks."
         },
-        "reactiveMd.export.defaultStateSource": {
+        "rhemlet.export.defaultStateSource": {
           "type": "string",
           "enum": [
             "initial",
@@ -220,7 +220,7 @@
           "default": "initial",
           "description": "State source used by default when exporting HTML or PDF."
         },
-        "reactiveMd.export.assets": {
+        "rhemlet.export.assets": {
           "type": "string",
           "enum": [
             "inline",
@@ -229,7 +229,7 @@
           "default": "inline",
           "description": "How referenced local raster assets are handled during HTML export."
         },
-        "reactiveMd.pdf.format": {
+        "rhemlet.pdf.format": {
           "type": "string",
           "enum": [
             "A4",
@@ -238,37 +238,37 @@
           "default": "A4",
           "description": "Paper format used for PDF export."
         },
-        "reactiveMd.pdf.executablePath": {
+        "rhemlet.pdf.executablePath": {
           "type": "string",
           "default": "",
           "scope": "resource",
           "description": "Optional path to a Chromium/Chrome executable used for PDF export. Ignored in Restricted Mode."
         },
-        "reactiveMd.projectExtensions.enabled": {
+        "rhemlet.projectExtensions.enabled": {
           "type": "boolean",
           "default": false,
           "scope": "resource",
-          "description": "Enable workspace-local ReactiveMD plugins and themes. Requires a trusted workspace."
+          "description": "Enable workspace-local Rhemlet plugins and themes. Requires a trusted workspace."
         },
-        "reactiveMd.projectExtensions.pluginDir": {
+        "rhemlet.projectExtensions.pluginDir": {
           "type": "string",
           "default": "plugin",
           "scope": "resource",
-          "description": "Relative directory containing project-local ReactiveMD plugins. Ignored in Restricted Mode."
+          "description": "Relative directory containing project-local Rhemlet plugins. Ignored in Restricted Mode."
         },
-        "reactiveMd.projectExtensions.themeDir": {
+        "rhemlet.projectExtensions.themeDir": {
           "type": "string",
           "default": "theme",
           "scope": "resource",
-          "description": "Relative directory containing project-local ReactiveMD themes. Ignored in Restricted Mode."
+          "description": "Relative directory containing project-local Rhemlet themes. Ignored in Restricted Mode."
         },
-        "reactiveMd.projectExtensions.extensionsEntry": {
+        "rhemlet.projectExtensions.extensionsEntry": {
           "type": "string",
           "default": "",
           "scope": "resource",
           "description": "Optional relative path to a project extensions entry module. Ignored in Restricted Mode."
         },
-        "reactiveMd.projectExtensions.defaultPreset": {
+        "rhemlet.projectExtensions.defaultPreset": {
           "type": "string",
           "enum": [
             "default",
@@ -277,13 +277,13 @@
           ],
           "default": "default",
           "scope": "resource",
-          "description": "Built-in ReactiveMD preset used when compiling project documents."
+          "description": "Built-in Rhemlet preset used when compiling project documents."
         }
       }
     },
     "configurationDefaults": {
       "workbench.editorAssociations": {
-        "*.reactive.md": "default"
+        "*.rmd": "default"
       }
     }
   },
@@ -307,7 +307,7 @@
     "esbuild": "^0.28.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "reactive-md": "file:vendor/reactive-md-0.12.2-5580eb1a3d5c.tgz",
+    "@rhemlet/engine": "file:vendor/rhemlet-engine-0.12.2-c6d718a3184e.tgz",
     "typescript": "^5.8.0",
     "vite": "8.3.5",
     "vitest": "^5.0.5"

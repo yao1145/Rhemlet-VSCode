@@ -16,7 +16,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Diagnostic, LocalCompileOptions } from 'reactive-md';
+import type { Diagnostic, LocalCompileOptions } from '@rhemlet/engine';
 import {
   buildLocalProjectHost,
   discoverLocalProjectExtensions,
@@ -26,9 +26,9 @@ import {
   type LocalStandaloneBuild,
   type LocalViteApi,
   type LocalViteSource,
-} from 'reactive-md/build';
-import type { LocalComponentCapabilities } from 'reactive-md/sdk';
-import type { LocalReactHost } from 'reactive-md/react';
+} from '@rhemlet/engine/build';
+import type { LocalComponentCapabilities } from '@rhemlet/engine/sdk';
+import type { LocalReactHost } from '@rhemlet/engine/react';
 import { canUseProjectExtensions } from '../core/security';
 import { writeFileAtomically, type ExportProjectHost } from '../export/html-exporter';
 
@@ -206,7 +206,7 @@ function extractViteBuildFacade(mod: unknown): LocalViteApi | undefined {
 
 const projectPackages = {
   vite: 'vite@^8',
-  'reactive-md': 'reactive-md@0.12.2',
+  '@rhemlet/engine': '@rhemlet/engine@0.12.2',
   react: 'react@^19',
   'react-dom': 'react-dom@^19',
 };
@@ -216,7 +216,7 @@ export async function resolveTrustedProjectVite(projectRoot: string): Promise<Lo
   const missing: string[] = [];
   for (const [name, spec] of Object.entries(projectPackages)) {
     try {
-      req.resolve(name === 'reactive-md' ? 'reactive-md/package.json' : name);
+      req.resolve(name === '@rhemlet/engine' ? '@rhemlet/engine/package.json' : name);
     } catch {
       missing.push(spec);
     }

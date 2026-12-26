@@ -24,16 +24,16 @@ import {
   type LocalMacroStateFile,
   type LocalStateFile,
   type LocalValue,
-} from 'reactive-md';
+} from '@rhemlet/engine';
 import {
   createLocalShareableHtml,
   defineLocalStandaloneBundle,
   type LocalStandaloneBundle,
-} from 'reactive-md/export';
-import { readExportAsset } from 'reactive-md/export-assets';
-import { createReactHost, type LocalComponentStateDocument, type LocalReactHost } from 'reactive-md/react';
-import { renderLocalStaticDocument } from 'reactive-md/react/server';
-import type { LocalStandaloneBuild } from 'reactive-md/build';
+} from '@rhemlet/engine/export';
+import { readExportAsset } from '@rhemlet/engine/export-assets';
+import { createReactHost, type LocalComponentStateDocument, type LocalReactHost } from '@rhemlet/engine/react';
+import { renderLocalStaticDocument } from '@rhemlet/engine/react/server';
+import type { LocalStandaloneBuild } from '@rhemlet/engine/build';
 import {
   collectInlineExportAssets,
   createExportAssetPolicy,
@@ -195,7 +195,7 @@ export async function writeFileAtomically(
 ): Promise<void> {
   const dir = path.dirname(targetPath);
   await mkdir(dir, { recursive: true });
-  const tempPath = `${targetPath}.rmd-tmp-${randomBytes(8).toString('hex')}`;
+  const tempPath = `${targetPath}.rhm-tmp-${randomBytes(8).toString('hex')}`;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
     handle = await open(tempPath, 'w');

@@ -20,21 +20,21 @@ const assetsDir = path.join(distDir, 'assets');
 const require = createRequire(import.meta.url);
 
 /**
- * Resolve a file exposed by `reactive-md` package exports without hardcoding
+ * Resolve a file exposed by `@rhemlet/engine` package exports without hardcoding
  * internal package paths.
  */
 function resolvePackageAsset(specifier) {
   try {
     return require.resolve(specifier, { paths: [root] });
   } catch {
-    const pkgPath = require.resolve('reactive-md/package.json', { paths: [root] });
+    const pkgPath = require.resolve('@rhemlet/engine/package.json', { paths: [root] });
     const pkgDir = path.dirname(pkgPath);
     const pkgJson = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    const subpath = specifier === 'reactive-md' ? '.' : `./${specifier.slice('reactive-md/'.length)}`;
+    const subpath = specifier === '@rhemlet/engine' ? '.' : `./${specifier.slice('@rhemlet/engine/'.length)}`;
     const entry = pkgJson.exports?.[subpath];
     const target = typeof entry === 'string' ? entry : entry?.default ?? entry?.import;
     if (typeof target !== 'string') {
-      throw new Error(`Could not resolve reactive-md export: ${specifier}`);
+      throw new Error(`Could not resolve @rhemlet/engine export: ${specifier}`);
     }
     return path.resolve(pkgDir, target);
   }
@@ -62,8 +62,8 @@ function rewriteCssFontUrls(cssText) {
   );
 }
 
-const minify = process.env.RMD_NO_MINIFY !== '1';
-const sourcemap = process.env.RMD_SOURCEMAP === '1';
+const minify = process.env.RHM_NO_MINIFY !== '1';
+const sourcemap = process.env.RHM_SOURCEMAP === '1';
 
 async function buildExtensionHost() {
   const entry = path.join(root, 'src', 'extension.ts');
@@ -102,7 +102,7 @@ async function buildAnalysisWorker() {
     target: 'node22',
     sourcemap,
     banner: {
-      js: 'import { createRequire as __rmdCreateRequire } from "node:module"; const require = __rmdCreateRequire(import.meta.url);',
+      js: 'import { createRequire as __rhmCreateRequire } from "node:module"; const require = __rhmCreateRequire(import.meta.url);',
     },
     external: ['playwright', 'playwright-core', 'vite', 'esbuild', 'fsevents'],
     logLevel: 'info',
@@ -110,8 +110,8 @@ async function buildAnalysisWorker() {
 
   // Copy Wasm artifact next to the worker so Wasm V3 loads offline with zero node_modules.
   try {
-    const wasmSrc = resolvePackageAsset('reactive-md/compiler/v3.wasm');
-    copyIfExists(wasmSrc, path.join(workerDir, 'reactive-md-compiler-v3.wasm'));
+    const wasmSrc = resolvePackageAsset('@rhemlet/engine/compiler/v3.wasm');
+    copyIfExists(wasmSrc, path.join(workerDir, 'rhemlet-compiler-v3.wasm'));
   } catch (error) {
     process.stderr.write(`Warning: could not copy v3.wasm: ${error.message}\n`);
   }
@@ -147,8 +147,8 @@ async function buildWebview() {
     logLevel: 'info',
   });
 
-  // Copy & normalize ReactiveMD preview stylesheet and KaTeX font files.
-  const stylesSrc = resolvePackageAsset('reactive-md/styles.css');
+  // Copy & normalize Rhemlet preview stylesheet and KaTeX font files.
+  const stylesSrc = resolvePackageAsset('@rhemlet/engine/styles.css');
   const distLibDir = path.dirname(stylesSrc);
   const rawCss = readFileSync(stylesSrc, 'utf8');
   const normalizedCss = rewriteCssFontUrls(rawCss);
@@ -166,11 +166,11 @@ function copyOfflineAssets() {
   ensureDir(assetsDir);
 
   const copies = [
-    ['reactive-md/assets/standalone.js', 'standalone.js'],
-    ['reactive-md/styles.css', 'styles.css'],
-    ['reactive-md/styles/minimal.css', 'minimal.css'],
-    ['reactive-md/print.css', 'print.css'],
-    ['reactive-md/notices', 'THIRD_PARTY_NOTICES.md'],
+    ['@rhemlet/engine/assets/standalone.js', 'standalone.js'],
+    ['@rhemlet/engine/styles.css', 'styles.css'],
+    ['@rhemlet/engine/styles/minimal.css', 'minimal.css'],
+    ['@rhemlet/engine/print.css', 'print.css'],
+    ['@rhemlet/engine/notices', 'THIRD_PARTY_NOTICES.md'],
   ];
 
   for (const [specifier, destName] of copies) {
@@ -178,9 +178,9 @@ function copyOfflineAssets() {
     copyIfExists(src, path.join(assetsDir, destName));
   }
 
-  // Keep standalone CSS alongside standalone.js when emitted by ReactiveMD.
-  const standaloneJsSrc = resolvePackageAsset('reactive-md/assets/standalone.js');
-  const standaloneCssSrc = path.join(path.dirname(standaloneJsSrc), 'reactive-md-standalone.css');
+  // Keep standalone CSS alongside standalone.js when emitted by Rhemlet.
+  const standaloneJsSrc = resolvePackageAsset('@rhemlet/engine/assets/standalone.js');
+  const standaloneCssSrc = path.join(path.dirname(standaloneJsSrc), 'rhemlet-standalone.css');
   copyIfExists(standaloneCssSrc, path.join(assetsDir, 'standalone.css'));
 
   // Surface notices at the repo root only if missing, or inside dist/assets/.
@@ -200,7 +200,7 @@ async function main() {
   await buildWebview();
   copyOfflineAssets();
 
-  process.stdout.write('ReactiveMD VS Code build complete (dist/).\n');
+  process.stdout.write('Rhemlet VS Code build complete (dist/).\n');
 }
 
 main().catch((error) => {

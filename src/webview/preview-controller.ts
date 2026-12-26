@@ -1,5 +1,5 @@
 /**
- * Testable runtime & state controller for the ReactiveMD VS Code preview webview.
+ * Testable runtime & state controller for the Rhemlet VS Code preview webview.
  *
  * Pure TypeScript with zero React or `vscode` dependencies so it can be unit
  * tested directly in Vitest while driving `<LocalDocumentView>` in `main.tsx`.
@@ -13,8 +13,8 @@ import {
   updateLocalRuntime,
   type LocalDocument,
   type LocalRuntime,
-} from 'reactive-md';
-import type { LocalImageResolver, LocalUrlPolicy } from 'reactive-md/react';
+} from '@rhemlet/engine';
+import type { LocalImageResolver, LocalUrlPolicy } from '@rhemlet/engine/react';
 import type { SourceRange } from '../core/position';
 import {
   sameDocumentSession,
@@ -520,7 +520,7 @@ export class PreviewController {
           maxParentDepth,
           hostError: {
             code: 'preview.invalid-document',
-            message: 'Received an invalid compiled ReactiveMD document snapshot.',
+            message: 'Received an invalid compiled Rhemlet document snapshot.',
             recoverable: true,
           },
         };
@@ -542,7 +542,7 @@ export class PreviewController {
         diagnostics,
         hostError: {
           code: 'preview.invalid-document',
-          message: 'Received an invalid compiled ReactiveMD document snapshot.',
+          message: 'Received an invalid compiled Rhemlet document snapshot.',
           recoverable: true,
         },
         assetUris,
@@ -645,7 +645,7 @@ export class PreviewController {
 /* Source -> Preview element lookup & highlight helper                 */
 /* ------------------------------------------------------------------ */
 
-const HIGHLIGHT_CLASS = 'rmd-source-reveal-highlight';
+const HIGHLIGHT_CLASS = 'rhm-source-reveal-highlight';
 const HIGHLIGHT_DURATION_MS = 1400;
 
 interface ParsedSourceCandidate {
@@ -657,8 +657,8 @@ interface ParsedSourceCandidate {
 }
 
 function parseSourceRangeElement(element: Element): { start: number; end: number } | null {
-  const rawStart = element.getAttribute('data-rmd-source-start');
-  const rawEnd = element.getAttribute('data-rmd-source-end');
+  const rawStart = element.getAttribute('data-rhm-source-start');
+  const rawEnd = element.getAttribute('data-rhm-source-end');
   if (rawStart === null || rawEnd === null || rawStart === '' || rawEnd === '') return null;
   const start = Number(rawStart);
   const end = Number(rawEnd);
@@ -669,7 +669,7 @@ function parseSourceRangeElement(element: Element): { start: number; end: number
 }
 
 /**
- * Find the narrowest `[data-rmd-source-start][data-rmd-source-end]` DOM element
+ * Find the narrowest `[data-rhm-source-start][data-rhm-source-end]` DOM element
  * containing `range.start`, falling back to the closest preceding block (or
  * closest following block when the cursor precedes all blocks).
  */
@@ -677,7 +677,7 @@ export function findBestSourceElement(
   container: ParentNode,
   range: SourceRange,
 ): HTMLElement | null {
-  const nodes = container.querySelectorAll('[data-rmd-source-start][data-rmd-source-end]');
+  const nodes = container.querySelectorAll('[data-rhm-source-start][data-rhm-source-end]');
   const target = range.start;
 
   let bestContaining: ParsedSourceCandidate | null = null;
