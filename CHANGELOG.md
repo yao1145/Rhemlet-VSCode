@@ -2,6 +2,22 @@
 
 All notable changes to `rhemlet-vscode` are documented in this file.
 
+## [0.1.1] - 2026-12-27
+
+### Added
+
+- Offered **Rhemlet Preview** (`rhemlet.editor`, renamed from `Interactive Preview`) for `*.md` files alongside `*.rmd` in the editor type selector and **Reopen Editor With...**, with `*.md` still opening in the text editor by default.
+- Enabled word wrap by default in `rhemlet` source editors.
+- Added startup migration of the user-level `files.associations` entry `"*.md": "reactive-md"` to `"rhemlet"` when the legacy ReactiveMD extension is absent, preserving other associations and explicit `markdown` choices.
+
+### Changed
+
+- Preserved single line breaks in prose during preview, worker analysis, and Interactive/Static HTML export (`markdownBreaks: true`), while blank lines start new paragraphs.
+
+### Fixed
+
+- Resolved preview-to-source clicks and source-to-preview reveals to the exact authored line within multi-line prose paragraphs using explicit line breaks, and scrolled long deferred-render prose instantly to keep the target line in view.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

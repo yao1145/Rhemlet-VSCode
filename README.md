@@ -12,10 +12,10 @@ Author, diagnose, preview, and export interactive `.rmd` documents directly in V
   code --install-extension rhemlet.rhemlet-vscode
   ```
 
-- **GitHub Release `.vsix`**: Download `rhemlet-vscode-0.1.0.vsix` (and `rhemlet-vscode-0.1.0.vsix.sha256` for checksum verification) from [GitHub Releases](https://github.com/yao1145/Rhemlet-VSCode/releases), then run:
+- **GitHub Release `.vsix`**: Download `rhemlet-vscode-0.1.1.vsix` (and `rhemlet-vscode-0.1.1.vsix.sha256` for checksum verification) from [GitHub Releases](https://github.com/yao1145/Rhemlet-VSCode/releases), then run:
 
   ```sh
-  code --install-extension rhemlet-vscode-0.1.0.vsix
+  code --install-extension rhemlet-vscode-0.1.1.vsix
   ```
 
   You can also run **Extensions: Install from VSIX...** in VS Code's Command Palette and select the downloaded file.
@@ -23,6 +23,8 @@ Author, diagnose, preview, and export interactive `.rmd` documents directly in V
 ## Moving from ReactiveMD
 
 Existing `*.reactive.md` files open in Rhemlet without renaming. New files use `.rmd`. If you also use R Markdown, choose the intended language in VS Code or set a **workspace** association for the relevant directory. Rhemlet leaves documents in R Markdown mode alone unless you explicitly open a Rhemlet preview.
+
+You can open any `.md` file in Rhemlet Preview. To edit Markdown in Rhemlet mode by default, add `"*.md": "rhemlet"` to `files.associations` in your user settings. When the old extension is disabled or uninstalled, Rhemlet automatically migrates the user association `"*.md": "reactive-md"` to `"rhemlet"` at startup.
 
 The extension ID changed from `reactivemd.reactive-md-vscode` to `rhemlet.rhemlet-vscode`. Install the new extension separately; use the locally built VSIX if the new Marketplace listing is not live yet. Replace `reactiveMd.*` with `rhemlet.*` in keybindings and settings, `reactive-md` with `rhemlet` in language-specific overrides, and `reactiveMd.editor` with `rhemlet.editor` in editor associations. Old command IDs still work if the old extension is disabled. Existing compiler, preview, export, paper-format and preset preferences are read unless you explicitly set the new key. For a trusted project, review and set the new extension/plugin paths, opt-in flag and custom PDF executable before using them; these executable settings are not inherited.
 
@@ -41,16 +43,16 @@ The extension ID changed from `reactivemd.reactive-md-vscode` to `rhemlet.rhemle
    ```
 
 3. Click the **Open Preview to the Side** icon in the editor title bar (or run `Rhemlet: Open Preview to the Side`).
-   - Alternatively, use the editor type dropdown in the top-right corner of the editor (labeled `Text Editor` by default) and choose **`Interactive Preview`** (shown as `Interactive Preview - Rhemlet for VS Code`, or `Interactive Preview - Rhemlet for VS Code (Open to the Side)` to open it beside). Right-clicking the tab and choosing **Reopen Editor With... → Interactive Preview** works the same way. Switch back to `Text Editor` from the same dropdown to edit the source.
+   - For `.md` and `.rmd` files, choose **Rhemlet Preview** from the `Text Editor` dropdown or **Reopen Editor With...** on the tab. Use `Set Default for '*.md'` to open Markdown files in this preview by default. Switch back to `Text Editor` to edit the source.
 4. Move the slider and edit the text. Preview updates live while preserving compatible input values.
 5. Introduce a typo such as `{{ unit }}`, inspect the diagnostic in the **Problems** panel, fix it to `{{ units }}`, and watch **Problems** clear.
 6. Run `Rhemlet: Export Interactive HTML` to save a self-contained HTML file. Disconnect from the network and open the exported HTML in any browser to verify that controls and formulas run fully offline.
 
 ## Features
 
-- **Dedicated `.rmd` language support**: TextMate grammar covers reactive tags, attributes, `{{ ... }}` interpolations, LaTeX math (`$...$`, `$$...$$`), and fenced code blocks. Standard `.md` files retain VS Code's built-in Markdown association (and work with Rhemlet commands if switched to the `rhemlet` language mode), and `*.rmd` opens in the text editor by default.
+- **Source and preview**: Rhemlet mode wraps source lines to the editor width by default. Preview and export preserve single line breaks in prose and start new paragraphs at blank lines. TextMate highlighting covers reactive tags, attributes, `{{ ... }}` interpolations, LaTeX math, and fenced code blocks.
 - **Incremental Wasm V3 analysis with JS fallback**: Each open document runs in its own incremental session inside a dedicated worker thread using the bundled Wasm V3 compiler, falling back to JavaScript when Wasm is unavailable or `rhemlet.compiler.backend` is set to `"js"`.
-- **Real-time side-by-side preview and custom editor**: Renders compiled documents with `@rhemlet/engine/react` on the VS Code editor background, preserves compatible control state across source edits, synchronizes cursor and block navigation, and renders inline Base64 raster images. Live preview uses tolerant parsing so recoverable unfinished syntax renders immediately with warning banners; non-recoverable blocking errors keep the last valid view marked stale. In addition to the standalone preview tab, a `priority: "option"` custom editor (`rhemlet.editor`, display name `Interactive Preview`) can be selected from the editor type dropdown, with native `Ctrl+S` saving and preview/export commands supported while it is the active tab.
+- **Real-time side-by-side preview and custom editor**: Renders compiled documents with `@rhemlet/engine/react` on the VS Code editor background, preserves compatible control state across source edits, synchronizes cursor and block navigation, and renders inline Base64 raster images. Live preview uses tolerant parsing so recoverable unfinished syntax renders immediately with warning banners; non-recoverable blocking errors keep the last valid view marked stale. In addition to the standalone preview tab, a `priority: "option"` custom editor (`rhemlet.editor`, display name `Rhemlet Preview`) can be selected from the editor type dropdown, with native `Ctrl+S` saving and preview/export commands supported while it is the active tab.
 - **CSV / JSON dataset import**: `Rhemlet: Import CSV / JSON Dataset` converts local CSV or JSON files into typed `<dataset>` and `<data-table>` snapshots opened in a new untitled editor buffer.
 - **Diagnostics and authoring tools**: Uses tolerant parsing while editing and reports recoverable syntax issues as warnings. Documents with host function contracts and HTML/PDF exports require strict validation. Diagnostics use UTF-16 half-open ranges (handling LF, CRLF, CR, CJK text, and emoji surrogate pairs), preserve macro `definition`/`use` related locations, and provide completions, hover, signature help, definitions, references, rename, quick fixes, formatting, and document symbols.
 - **Offline export**: Generates self-contained Interactive HTML, Static HTML, and on-demand PDF using either document initial values or the current preview state when its revision matches the active buffer. Interactive HTML exports validate and restore preview component state (including custom editor and project extension components) and lock the source revision across the save dialog.
@@ -60,12 +62,12 @@ The extension ID changed from `reactivemd.reactive-md-vscode` to `rhemlet.rhemle
 
 | Command ID | Title | Availability |
 | --- | --- | --- |
-| `rhemlet.openPreviewToSide` | Rhemlet: Open Preview to the Side | Active `rhemlet` editor or `Interactive Preview` custom editor tab (also in editor title bar) |
-| `rhemlet.openPreview` | Rhemlet: Open Preview | Active `rhemlet` editor or `Interactive Preview` custom editor |
+| `rhemlet.openPreviewToSide` | Rhemlet: Open Preview to the Side | Active `rhemlet` editor or `Rhemlet Preview` custom editor tab (also in editor title bar) |
+| `rhemlet.openPreview` | Rhemlet: Open Preview | Active `rhemlet` editor or `Rhemlet Preview` custom editor |
 | `rhemlet.importDataset` | Rhemlet: Import CSV / JSON Dataset | Always |
-| `rhemlet.exportInteractiveHtml` | Rhemlet: Export Interactive HTML | Active `rhemlet` editor or `Interactive Preview` custom editor |
-| `rhemlet.exportStaticHtml` | Rhemlet: Export Static HTML | Active `rhemlet` editor or `Interactive Preview` custom editor |
-| `rhemlet.exportPdf` | Rhemlet: Export PDF | Active `rhemlet` editor or `Interactive Preview` custom editor |
+| `rhemlet.exportInteractiveHtml` | Rhemlet: Export Interactive HTML | Active `rhemlet` editor or `Rhemlet Preview` custom editor |
+| `rhemlet.exportStaticHtml` | Rhemlet: Export Static HTML | Active `rhemlet` editor or `Rhemlet Preview` custom editor |
+| `rhemlet.exportPdf` | Rhemlet: Export PDF | Active `rhemlet` editor or `Rhemlet Preview` custom editor |
 | `rhemlet.enableProjectExtensions` | Rhemlet: Enable Project Extensions | Trusted workspace |
 | `rhemlet.disableProjectExtensions` | Rhemlet: Disable Project Extensions | Always |
 | `rhemlet.reloadProjectExtensions` | Rhemlet: Reload Project Extensions | Trusted workspace |
@@ -143,12 +145,12 @@ Optional release checks used in GitHub Actions CI:
 
 ```sh
 npx vsce package --githubBranch main
-node scripts/check-vsix.mjs rhemlet-vscode-0.1.0.vsix
+node scripts/check-vsix.mjs rhemlet-vscode-0.1.1.vsix
 npx --yes playwright@1.64.1 install chromium
-node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
+node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.1.vsix
 ```
 
-Release tags for this extension use `v-rhemlet-<version>` (for example, `v-rhemlet-0.1.0`). Select that tag when dispatching the publish workflow. The original `v0.1.0` tag points to the ReactiveMD extension and its old workflow; leave it in place. The new tags still match the production environment’s `v*` rule.
+Release tags for this extension use `v-rhemlet-<version>` (for example, `v-rhemlet-0.1.1`). Select that tag when dispatching the publish workflow. The original `v0.1.0` tag points to the ReactiveMD extension and its old workflow; leave it in place. The new tags still match the production environment’s `v*` rule.
 
 `verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), tests directory theme discovery using all three SCI-FI stylesheets shipped with that same engine, and writes `../artifacts/vsix-e2e-report.json`. To test a real Market checkout, set `RHEMLET_TEST_THEME_DIR` to the absolute path of its `theme/sci-fi` directory.
 

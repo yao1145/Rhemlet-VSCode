@@ -91,6 +91,12 @@ async function populateDiscountAndSciFiWorkspace(root: string): Promise<void> {
 }
 
 describe('HTML exporter (interactive & static)', () => {
+  it.each(['static', 'interactive'] as const)('preserves prose line breaks in %s output', async (mode) => {
+    const result = await exportDocumentToHtml({ source: '风起。\n风停。', title: '第一章', mode });
+    const paragraph = result.html.match(/<p>.*?风起。.*?<\/p>/)?.[0];
+    expect(paragraph).toMatch(/风起。.*<br\s*\/?>.*风停。/);
+  });
+
   it('exports structured-samples.rmd in interactive and static modes with initial values and atomic writes', async () => {
     const source = await readFile(STRUCTURED_SAMPLES_PATH, 'utf8');
     const outDir = await makeTempDir('rhm-vscode-html-');

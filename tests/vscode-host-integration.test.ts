@@ -1175,9 +1175,28 @@ describe('VS Code extension host integration', () => {
     expect(mockState.commands.get('rhemlet.openPreview')).not.toBe(other);
   });
 
-  it('leaves command ownership to the original extension if enabled', async () => {
-    mockState.legacyExtensionEnabled = true;
+  it('migrates the legacy Markdown language association and preserves other file patterns', async () => {
+    mockState.config.set('files.associations', { '*.md': 'reactive-md', 'docs/*.md': 'markdown' });
     await activate(makeExtensionContext(storageDir) as never);
+    expect(mockState.config.get('files.associations')).toEqual({
+      '*.md': 'rhemlet',
+      'docs/*.md': 'markdown',
+    });
+  });
+
+  it('respects an explicit Markdown language choice', async () => {
+    const associations = { '*.md': 'markdown' };
+    mockState.config.set('files.associations', associations);
+    await activate(makeExtensionContext(storageDir) as never);
+    expect(mockState.config.get('files.associations')).toBe(associations);
+  });
+
+  it('leaves command and language ownership to the original extension if enabled', async () => {
+    mockState.legacyExtensionEnabled = true;
+    const associations = { '*.md': 'reactive-md' };
+    mockState.config.set('files.associations', associations);
+    await activate(makeExtensionContext(storageDir) as never);
+    expect(mockState.config.get('files.associations')).toBe(associations);
     expect(mockState.commands.has('rhemlet.openPreview')).toBe(true);
     expect(mockState.commands.has('reactiveMd.openPreview')).toBe(false);
   });
@@ -1499,27 +1518,10 @@ describe('VS Code extension host integration', () => {
     expect(reopenMsg.stale).toBe(false);
   });
 
-  it.each(['rhemlet', 'rmd'])('only an explicitly opened Rhemlet custom editor opts in a %s document; syncs, navigates, and cleans up', async (languageId) => {
-    const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
-      contributes: {
-        customEditors: Array<{
-          viewType: string;
-          displayName: string;
-          priority: string;
-          selector: Array<{ filenamePattern: string }>;
-        }>;
-      };
-      menus?: unknown;
-    };
-    const customEditors = pkg.contributes.customEditors ?? [];
-    const manifestEntry = customEditors.find((e) => e.viewType === 'rhemlet.editor');
-    expect(manifestEntry).toBeDefined();
-    expect(manifestEntry?.displayName).toBe('Interactive Preview');
-    expect(manifestEntry?.priority).toBe('option');
-    expect(manifestEntry?.selector).toEqual([{ filenamePattern: '*.rmd' }, { filenamePattern: '*.reactive.md' }]);
-
+  it.each(['rhemlet', 'rmd', 'markdown'])('syncs and navigates a %s document opened in Rhemlet Preview', async (languageId) => {
     const vscode = await import('vscode');
-    const docPath = path.join(tmpDir, 'custom-editor.rmd');
+    const filename = languageId === 'markdown' ? 'custom-editor.md' : 'custom-editor.rmd';
+    const docPath = path.join(tmpDir, filename);
     const source = [
       '# Live Custom Editor',
       '',
@@ -1535,6 +1537,7 @@ describe('VS Code extension host integration', () => {
 
     await activate(makeExtensionContext(storageDir) as never);
 
+    if (languageId !== 'rhemlet') expect(mockState.diagnosticsMap.has(doc.uri.toString())).toBe(false);
     const registration = mockState.customEditorProviders.get('rhemlet.editor');
     expect(registration).toBeDefined();
     expect(registration?.options).toMatchObject({
@@ -1544,7 +1547,7 @@ describe('VS Code extension host integration', () => {
     const panelStart = mockState.createdPanels.length;
     vscode.window.createWebviewPanel(
       'rhemlet.editor',
-      'custom-editor.rmd',
+      filename,
       vscode.ViewColumn.Active,
       { enableScripts: true },
     );

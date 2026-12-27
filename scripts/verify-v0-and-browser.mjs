@@ -873,6 +873,42 @@ async function prepareDiscountSciFiProject(tempRoot) {
 /* Part 2: Real Chromium Browser Verification of Built Webview         */
 /* ------------------------------------------------------------------ */
 
+async function verifyProseNavigation(page) {
+  const first = '山间的风吹过树梢。'.repeat(16);
+  const second = '这里是**第二行**，没有空行。';
+  const last = '最后一行。';
+  const source = `${first}\r\n${second}\r\n\r\n${'远山。\n\n'.repeat(210)}天亮了。\n${last}`;
+  const compiled = compileLocal(source, { markdownBreaks: true });
+  assert.ok(compiled.ok);
+  const doc = { uri: 'file:///prose.md', openInstanceId: 'prose', revision: 1, configKey: 'prose' };
+  await page.evaluate(message => window.postMessage(message, '*'), {
+    type: 'renderSnapshot', doc, source, compiled: compiled.document, colorScheme: 'light', locale: 'zh',
+  });
+  await page.getByText('第二行', { exact: true }).waitFor();
+
+  for (const [line, text] of [[first, first], [second, '第二行'], [last, last]]) {
+    const start = source.indexOf(line);
+    const range = { start, end: start + line.length };
+    const target = page.getByText(text, { exact: true });
+    await target.click();
+    await page.waitForFunction(expected => window.__rhmPostedMessages.some(message =>
+      message.type === 'sourceNavigate' && message.doc.openInstanceId === 'prose'
+      && message.range.start === expected.start && message.range.end === expected.end
+    ), range);
+  }
+
+  for (const [line, text] of [[second, '第二行'], [last, last], [first, first]]) {
+    const offset = source.indexOf(line) + 1;
+    await page.evaluate(message => window.postMessage(message, '*'), {
+      type: 'revealSourceRange', doc, range: { start: offset, end: offset },
+    });
+    const highlight = page.locator('p .rhm-source-reveal-highlight').filter({ hasText: text });
+    await highlight.waitFor({ state: 'visible' });
+    const rect = await highlight.boundingBox();
+    assert.ok(rect && rect.y < page.viewportSize().height && rect.y + rect.height > 0);
+  }
+}
+
 async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources, vproject) {
   const cssHref = pathToFileURL(WEBVIEW_CSS).href;
   const previewScriptHref = pathToFileURL(WEBVIEW_JS).href;
@@ -992,6 +1028,7 @@ async function runPart2WebviewTests(browser, tempDir, compiledDocuments, sources
         `Invalid sourceNavigate range: ${JSON.stringify(navMsg.range)}`,
       );
 
+      await verifyProseNavigation(page);
       assert.equal(consoleErrors.length, 0, `Test A console errors: ${consoleErrors.join('; ')}`);
       assert.equal(pageErrors.length, 0, `Test A page errors: ${pageErrors.join('; ')}`);
       assert.equal(blockedRequests.length, 0, `Test A blocked external requests: ${blockedRequests.join('; ')}`);

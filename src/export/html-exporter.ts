@@ -34,6 +34,7 @@ import { readExportAsset } from '@rhemlet/engine/export-assets';
 import { createReactHost, type LocalComponentStateDocument, type LocalReactHost } from '@rhemlet/engine/react';
 import { renderLocalStaticDocument } from '@rhemlet/engine/react/server';
 import type { LocalStandaloneBuild } from '@rhemlet/engine/build';
+import { DEFAULT_COMPILE_OPTIONS } from '../core/compile-options';
 import {
   collectInlineExportAssets,
   createExportAssetPolicy,
@@ -240,6 +241,7 @@ export async function exportDocumentToHtml(options: ExportHtmlOptions): Promise<
   const documentId = options.documentId ??
     (requestedStateSource === 'preview' ? options.stateSnapshot?.documentId : undefined);
   const finalCompileOptions: LocalCompileOptions = {
+    ...DEFAULT_COMPILE_OPTIONS,
     ...options.compileOptions,
     config: activeHost.config,
     strict: true,

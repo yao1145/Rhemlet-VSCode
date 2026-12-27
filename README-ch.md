@@ -12,10 +12,10 @@
   code --install-extension rhemlet.rhemlet-vscode
   ```
 
-- **GitHub Release `.vsix`**：从 [GitHub Releases](https://github.com/yao1145/Rhemlet-VSCode/releases) 下载 `rhemlet-vscode-0.1.0.vsix`（可同时下载 `rhemlet-vscode-0.1.0.vsix.sha256` 校验哈希），然后运行：
+- **GitHub Release `.vsix`**：从 [GitHub Releases](https://github.com/yao1145/Rhemlet-VSCode/releases) 下载 `rhemlet-vscode-0.1.1.vsix`（可同时下载 `rhemlet-vscode-0.1.1.vsix.sha256` 校验哈希），然后运行：
 
   ```sh
-  code --install-extension rhemlet-vscode-0.1.0.vsix
+  code --install-extension rhemlet-vscode-0.1.1.vsix
   ```
 
   也可以在 VS Code 命令面板中执行 **Extensions: Install from VSIX...**（从 VSIX 安装扩展）并选择下载的文件。
@@ -23,6 +23,8 @@
 ## 从 ReactiveMD 迁移
 
 已有的 `*.reactive.md` 文件不用改名；新文档使用 `.rmd`。如果也用 R Markdown，可在 VS Code 中选择语言模式，或仅为项目里的特定目录设置文件关联。已选 R Markdown 的文档只有在手动打开 Rhemlet 预览时才会被 Rhemlet 分析。
+
+普通 `.md` 文件可直接选择 Rhemlet 预览。要默认用 Rhemlet 编辑源码，在用户设置的 `files.associations` 中添加 `"*.md": "rhemlet"`。旧扩展已停用或卸载时，新扩展会在启动时自动将用户设置中的 `"*.md": "reactive-md"` 迁到 `"rhemlet"`。
 
 扩展 ID 从 `reactivemd.reactive-md-vscode` 改为 `rhemlet.rhemlet-vscode`，需要单独安装。新条目上架前可以安装本地构建的 VSIX。快捷键和设置的前缀从 `reactiveMd.*` 改为 `rhemlet.*`，语言专用设置中的 `reactive-md` 改为 `rhemlet`，编辑器关联中的 `reactiveMd.editor` 改为 `rhemlet.editor`。禁用旧扩展后，原有快捷键仍可调用旧命令 ID。编译、预览、导出、纸型和预设优先读取明确设置的新键，否则沿用原设置。项目插件、主题目录与自定义 PDF 可执行文件需要在可信工作区核对路径并重新启用。
 
@@ -41,16 +43,16 @@
    ```
 
 3. 点击编辑器标题栏的 **Open Preview to the Side** 图标（或运行 `Rhemlet: Open Preview to the Side`）。
-   - 也可以点击编辑器右上角的编辑器类型下拉框（默认显示 `Text Editor`），直接选择 **`Interactive Preview`**（显示为 `Interactive Preview - Rhemlet for VS Code`，或 `Interactive Preview - Rhemlet for VS Code (Open to the Side)`）切换到原生自定义编辑器视图；右键标签选择 **`Reopen Editor With...` → `Interactive Preview`** 效果相同。需要编辑源码时用同一下拉框切回 `Text Editor` 即可。
+   - 对于 `.md` 和 `.rmd`，可从右上角的 `Text Editor` 下拉菜单或标签页的 `Reopen Editor With...` 选择 **Rhemlet Preview**。通过 `Set Default for '*.md'` 可让 Markdown 文件默认以预览方式打开。切回 `Text Editor` 即可编辑源码。
 4. 拖动滑块并修改正文，预览会实时刷新并保留兼容的输入值。
 5. 将 `{{ units }}` 改为 `{{ unit }}`，在 **问题（Problems）** 面板查看诊断定位，改回 `{{ units }}` 后诊断自动清空。
 6. 运行 `Rhemlet: Export Interactive HTML` 导出单文件 HTML。断开网络后在任意浏览器打开导出文件，控件和公式均可正常离线交互。
 
 ## 主要功能
 
-- **独立的 `.rmd` 语言支持**：TextMate 语法高亮覆盖组件标签、属性、`{{ ... }}` 插值、LaTeX 公式（`$...$`、`$$...$$`）与代码围栏。普通 `.md` 文件继续保持 VS Code 原有 Markdown 关联（将语言模式切到 `rhemlet` 后即可使用 Rhemlet 命令），`*.rmd` 默认仍在文本编辑器中打开。
+- **源码与预览**：Rhemlet 语言模式下，源码默认随编辑器宽度自动折行。预览和导出保留正文单换行，空行分段。TextMate 语法高亮覆盖组件标签、属性、`{{ ... }}` 插值、LaTeX 公式与代码围栏。
 - **Wasm V3 增量分析与 JS 回退**：每份打开的文档在独立分析线程中维护专属会话，优先使用内置 Wasm V3 编译器；Wasm 不可用或将 `rhemlet.compiler.backend` 设为 `"js"` 时自动回退到 JavaScript。
-- **实时分栏预览与自定义编辑器**：基于 `@rhemlet/engine/react` 在 VS Code 编辑器背景色上渲染文档，编辑源码时保留兼容的控件状态，支持编辑器与预览双向块定位，并支持内联 Base64 光栅图片。实时预览采用宽松解析，可恢复的未完成语法会立即渲染当前源码并显示警告横幅；遇到不可恢复的阻断性错误时保留上一份有效画面并标注已过期。除独立预览标签外，还提供 `priority: "option"` 的自定义编辑器（`rhemlet.editor`，显示名 `Interactive Preview`），可在编辑器类型下拉框中随时切换，支持 `Ctrl+S` 保存以及聚焦时直接执行预览与导出命令。
+- **实时分栏预览与自定义编辑器**：基于 `@rhemlet/engine/react` 在 VS Code 编辑器背景色上渲染文档，编辑源码时保留兼容的控件状态，支持编辑器与预览双向块定位，并支持内联 Base64 光栅图片。实时预览采用宽松解析，可恢复的未完成语法会立即渲染当前源码并显示警告横幅；遇到不可恢复的阻断性错误时保留上一份有效画面并标注已过期。除独立预览标签外，还提供 `priority: "option"` 的自定义编辑器（`rhemlet.editor`，显示名 `Rhemlet Preview`），可在编辑器类型下拉框中随时切换，支持 `Ctrl+S` 保存以及聚焦时直接执行预览与导出命令。
 - **CSV / JSON 数据导入**：运行 `Rhemlet: Import CSV / JSON Dataset`，将本地 CSV 或 JSON 文件转换为带类型的 `<dataset>` 与 `<data-table>` 快照，并在新建的未保存缓冲区中打开。
 - **诊断与源码导航**：编辑和预览采用宽松解析，可恢复的语法问题显示为警告。启用宿主函数协议的文档以及 HTML 和 PDF 导出使用严格校验。诊断按 UTF-16 半开区间映射 LF、CRLF、CR、中文和 emoji 代理对，保留宏 `definition` / `use` 关联位置，并提供补全、悬停提示、签名帮助、定义跳转、引用查找、重命名、快速修复、格式化与文档符号。
 - **离线导出**：导出独立的交互式 HTML、静态 HTML 和按需 PDF，默认使用文档初值，也可在快照修订与当前缓冲区匹配时使用预览值。交互式 HTML 导出会校验并恢复预览中的组件状态（包括自定义编辑器与项目扩展组件），并在保存对话框期间锁定源码修订。
@@ -60,12 +62,12 @@
 
 | 命令 ID | 显示名称 | 可用条件 |
 | --- | --- | --- |
-| `rhemlet.openPreviewToSide` | Rhemlet: Open Preview to the Side | 当前编辑器语言为 `rhemlet`，或 `Interactive Preview` 自定义编辑器处于活动标签（含标题栏图标） |
-| `rhemlet.openPreview` | Rhemlet: Open Preview | 当前编辑器语言为 `rhemlet` 或活动 `Interactive Preview` 自定义编辑器 |
+| `rhemlet.openPreviewToSide` | Rhemlet: Open Preview to the Side | 当前编辑器语言为 `rhemlet`，或 `Rhemlet Preview` 自定义编辑器处于活动标签（含标题栏图标） |
+| `rhemlet.openPreview` | Rhemlet: Open Preview | 当前编辑器语言为 `rhemlet` 或活动 `Rhemlet Preview` 自定义编辑器 |
 | `rhemlet.importDataset` | Rhemlet: Import CSV / JSON Dataset | 始终可用 |
-| `rhemlet.exportInteractiveHtml` | Rhemlet: Export Interactive HTML | 当前编辑器语言为 `rhemlet` 或活动 `Interactive Preview` 自定义编辑器 |
-| `rhemlet.exportStaticHtml` | Rhemlet: Export Static HTML | 当前编辑器语言为 `rhemlet` 或活动 `Interactive Preview` 自定义编辑器 |
-| `rhemlet.exportPdf` | Rhemlet: Export PDF | 当前编辑器语言为 `rhemlet` 或活动 `Interactive Preview` 自定义编辑器 |
+| `rhemlet.exportInteractiveHtml` | Rhemlet: Export Interactive HTML | 当前编辑器语言为 `rhemlet` 或活动 `Rhemlet Preview` 自定义编辑器 |
+| `rhemlet.exportStaticHtml` | Rhemlet: Export Static HTML | 当前编辑器语言为 `rhemlet` 或活动 `Rhemlet Preview` 自定义编辑器 |
+| `rhemlet.exportPdf` | Rhemlet: Export PDF | 当前编辑器语言为 `rhemlet` 或活动 `Rhemlet Preview` 自定义编辑器 |
 | `rhemlet.enableProjectExtensions` | Rhemlet: Enable Project Extensions | 受信任工作区 |
 | `rhemlet.disableProjectExtensions` | Rhemlet: Disable Project Extensions | 始终可用 |
 | `rhemlet.reloadProjectExtensions` | Rhemlet: Reload Project Extensions | 受信任工作区 |
@@ -143,12 +145,12 @@ GitHub Actions CI 中使用的发布前检查命令：
 
 ```sh
 npx vsce package --githubBranch main
-node scripts/check-vsix.mjs rhemlet-vscode-0.1.0.vsix
+node scripts/check-vsix.mjs rhemlet-vscode-0.1.1.vsix
 npx --yes playwright@1.64.1 install chromium
-node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.0.vsix
+node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.1.vsix
 ```
 
-发布 Rhemlet 扩展使用 `v-rhemlet-<版本号>` 标签（如 `v-rhemlet-0.1.0`），手动运行发布工作流时应选择该标签。原 `v0.1.0` 指向 ReactiveMD 扩展及其旧工作流，请勿移动或复用。新标签仍符合 production 环境的 `v*` 规则。
+发布 Rhemlet 扩展使用 `v-rhemlet-<版本号>` 标签（如 `v-rhemlet-0.1.1`），手动运行发布工作流时应选择该标签。原 `v0.1.0` 指向 ReactiveMD 扩展及其旧工作流，请勿移动或复用。新标签仍符合 production 环境的 `v*` 规则。
 
 `verify-vsix-e2e.mjs` 使用无头 Chromium 和纯 Node 测试宿主直接加载解包后的 `dist/extension.cjs`（无需 VS Code 图形界面或显示服务器）。脚本直接从已安装的 `@rhemlet/engine` 包读取引擎示例（若缺失则回退到同级 `Rhemlet` 或旧名 `ReactiveMD` 目录），使用同一引擎包附带的三份完整 SCI-FI 样式验证主题目录发现，测试报告写入 `../artifacts/vsix-e2e-report.json`。如需验证真实 Market 主题，可将 `RHEMLET_TEST_THEME_DIR` 设为该仓库 `theme/sci-fi` 目录的绝对路径。
 

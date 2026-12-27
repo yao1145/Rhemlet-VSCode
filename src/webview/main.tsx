@@ -22,6 +22,7 @@ import {
 } from '../core/protocol';
 import {
   PreviewController,
+  clickedProseRange,
   createAssetResolvers,
   isAllowedLinkScheme,
   isSafeRelativeLink,
@@ -104,6 +105,7 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
   );
   const [projectScriptNotice, setProjectScriptNotice] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const contentClick = useRef<MouseEvent | null>(null);
   const readySentRef = useRef(false);
 
   const postToHost = useMemo(
@@ -151,9 +153,9 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
           break;
         }
         case 'revealSourceRange': {
-          const currentDoc = controller.getState().doc;
-          if (currentDoc && sameDocumentSession(currentDoc, message.doc)) {
-            revealSourceRange(contentRef.current, message.range);
+          const current = controller.getState();
+          if (current.doc && sameDocumentSession(current.doc, message.doc)) {
+            revealSourceRange(contentRef.current, message.range, current.document?.source ?? '');
           }
           break;
         }
@@ -201,6 +203,7 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
 
   const handleContentClick = useMemo(
     () => (event: ReactMouseEvent<HTMLElement>) => {
+      contentClick.current = null;
       if (event.defaultPrevented || event.button !== 0) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -226,12 +229,15 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
 
   const handleSourceNavigate = useMemo(
     () => (target: LocalSourceTarget) => {
-      const activeDoc = controller.getState().doc;
-      if (!activeDoc) return;
+      const current = controller.getState();
+      if (!current.doc) return;
+      const line = target.nodeType === 'paragraph' && contentClick.current && current.document
+        ? clickedProseRange(contentClick.current, current.document.source)
+        : undefined;
       postToHost({
         type: 'sourceNavigate',
-        doc: activeDoc,
-        range: target.range,
+        doc: current.doc,
+        range: line ?? target.range,
       });
     },
     [controller, postToHost],
@@ -337,7 +343,12 @@ function PreviewApp({ vscode }: { vscode: VsCodeWebviewApi | null }) {
       )}
 
       {hasRenderable && state.document && state.runtime && (
-        <main className="rhm-vscode-content" ref={contentRef} onClick={handleContentClick}>
+        <main
+          className="rhm-vscode-content"
+          ref={contentRef}
+          onClickCapture={event => { contentClick.current = event.nativeEvent; }}
+          onClick={handleContentClick}
+        >
           <LocalDocumentView
             key={state.runtimeGeneration}
             document={state.document}

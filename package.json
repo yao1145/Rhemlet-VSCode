@@ -2,7 +2,7 @@
   "name": "rhemlet-vscode",
   "displayName": "Rhemlet for VS Code",
   "description": "Edit, preview, diagnose, and export interactive Rhemlet (.rmd) documents offline in VS Code.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "rhemlet",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -30,6 +30,7 @@
   ],
   "main": "./dist/extension.cjs",
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:reactiveMd.openPreviewToSide",
     "onCommand:reactiveMd.openPreview",
     "onCommand:reactiveMd.importDataset",
@@ -82,14 +83,14 @@
     "customEditors": [
       {
         "viewType": "rhemlet.editor",
-        "displayName": "Interactive Preview",
+        "displayName": "Rhemlet Preview",
         "priority": "option",
         "selector": [
           {
             "filenamePattern": "*.rmd"
           },
           {
-            "filenamePattern": "*.reactive.md"
+            "filenamePattern": "*.md"
           }
         ]
       }
@@ -297,6 +298,9 @@
       }
     },
     "configurationDefaults": {
+      "[rhemlet]": {
+        "editor.wordWrap": "on"
+      },
       "workbench.editorAssociations": {
         "*.rmd": "default"
       }

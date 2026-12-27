@@ -25,6 +25,7 @@ import { PreviewManager } from './vscode/preview-manager';
 import {
   clearDiagnostics,
   isRhemletDocument,
+  RHEMLET_LANGUAGE_ID,
   registerLanguageProviders,
 } from './vscode/providers';
 
@@ -177,8 +178,27 @@ async function syncAllWorkspaceFolders(state: ExtensionRuntimeState, event?: vsc
   }
 }
 
+async function migrateMarkdownAssociation(output: vscode.OutputChannel): Promise<void> {
+  if (vscode.extensions.getExtension('reactivemd.reactive-md-vscode')) return;
+
+  // Read only user settings so workspace-specific globs never leak into the profile.
+  const files = vscode.workspace.getConfiguration('files');
+  const associations = files.inspect<Record<string, string>>('associations')?.globalValue;
+  if (associations?.['*.md'] !== 'reactive-md') return;
+
+  try {
+    await files.update('associations', {
+      ...associations,
+      '*.md': RHEMLET_LANGUAGE_ID,
+    }, vscode.ConfigurationTarget.Global);
+  } catch (error) {
+    output.appendLine(`[settings] Could not migrate files.associations for *.md: ${error}`);
+  }
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const outputChannel = vscode.window.createOutputChannel('Rhemlet');
+  await migrateMarkdownAssociation(outputChannel);
   const diagnostics = vscode.languages.createDiagnosticCollection('rhemlet');
   const workerScript = path.join(context.extensionPath, 'dist', 'worker', 'analysis-worker.mjs');
   const workerClient = new WorkerClient({ workerScript });

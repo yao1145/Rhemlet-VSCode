@@ -28,6 +28,7 @@ export type LocalDocument = NonNullable<Parameters<typeof localDocumentSymbols>[
 import { localCompileOptionsKey } from '@rhemlet/engine/compiler/session';
 import { defaultPreset } from '@rhemlet/engine/presets/default';
 import { createLocalConfig } from '@rhemlet/engine/sdk';
+import { DEFAULT_COMPILE_OPTIONS } from '../core/compile-options';
 import type { UnifiedDiagnostic } from '../core/diagnostics';
 
 export const DEFAULT_HOST_CONFIG_KEY: string = createLocalConfig({ presets: [defaultPreset] }).key;
@@ -104,7 +105,7 @@ export interface OpenDocumentSnapshot {
 interface WorkspaceConfigEntry {
   readonly root: string;
   readonly config?: LocalConfig;
-  readonly compileOptions?: LocalCompileOptions;
+  readonly compileOptions: LocalCompileOptions;
   readonly configKey: string;
   readonly hostConfigKey: string;
 }
@@ -187,9 +188,9 @@ function quickFixTitle(kind: AuthorQuickFix['kind'], text: string): string {
   }
 }
 
-function computeConfigKey(config?: LocalConfig, compileOptions?: LocalCompileOptions): string {
+function computeConfigKey(config: LocalConfig | undefined, compileOptions: LocalCompileOptions): string {
   const merged: LocalCompileOptions = {
-    ...(compileOptions ?? {}),
+    ...compileOptions,
     ...(config !== undefined ? { config, hostComponents: undefined } : {}),
   };
   try {
@@ -238,7 +239,7 @@ export class RhemletLanguageService {
     this.transport = options.transport;
     this.defaultRuntimeOptions = { ...(options.defaultRuntimeOptions ?? {}) };
     this.defaultLocale = options.defaultLocale ?? 'en';
-    this.defaultConfigKey = computeConfigKey(undefined, undefined);
+    this.defaultConfigKey = computeConfigKey(undefined, DEFAULT_COMPILE_OPTIONS);
   }
 
   setDefaultRuntimeOptions(options: WorkerRuntimeOptions): void {
@@ -288,7 +289,7 @@ export class RhemletLanguageService {
       ...this.defaultRuntimeOptions,
       ...(override ?? {}),
       ...(ws?.config !== undefined ? { config: ws.config } : {}),
-      ...(ws?.compileOptions !== undefined ? { compileOptions: ws.compileOptions } : {}),
+      compileOptions: ws?.compileOptions ?? DEFAULT_COMPILE_OPTIONS,
     };
   }
 
@@ -462,7 +463,8 @@ export class RhemletLanguageService {
         await this.transport.setConfig(previous.configKey, undefined, undefined);
       }
     } else {
-      const configKey = computeConfigKey(config, compileOptions);
+      const effectiveOptions = { ...DEFAULT_COMPILE_OPTIONS, ...compileOptions };
+      const configKey = computeConfigKey(config, effectiveOptions);
       const hostConfigKey = config !== undefined ? config.key : DEFAULT_HOST_CONFIG_KEY;
       if (previous && previous.configKey !== configKey) {
         await this.transport.setConfig(previous.configKey, undefined, undefined);
@@ -470,11 +472,11 @@ export class RhemletLanguageService {
       this.workspaceConfigs.set(root, {
         root,
         config,
-        compileOptions,
+        compileOptions: effectiveOptions,
         configKey,
         hostConfigKey,
       });
-      await this.transport.setConfig(configKey, config, compileOptions);
+      await this.transport.setConfig(configKey, config, effectiveOptions);
     }
 
     const affected: OpenDocumentState[] = [];
@@ -618,13 +620,9 @@ export class RhemletLanguageService {
 
     // 4. Component tag / attribute hover from manifest-derived authoring lookup.
     const ws = this.resolveWorkspaceConfig(uri, state.workspaceRoot);
-    const compileOptions: LocalCompileOptions | undefined =
-      ws?.config !== undefined || ws?.compileOptions !== undefined
-        ? {
-            ...(ws?.compileOptions ?? {}),
-            ...(ws?.config !== undefined ? { config: ws.config, hostComponents: undefined } : {}),
-          }
-        : undefined;
+    const compileOptions = ws?.config
+      ? { ...ws.compileOptions, config: ws.config, hostComponents: undefined }
+      : ws?.compileOptions ?? DEFAULT_COMPILE_OPTIONS;
 
     const tokenIndex = analysis.tokens.findIndex((token) => offsetInRange(offset, token.range));
     if (tokenIndex === -1) return undefined;

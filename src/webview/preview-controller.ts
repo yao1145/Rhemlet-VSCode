@@ -15,7 +15,7 @@ import {
   type LocalRuntime,
 } from '@rhemlet/engine';
 import type { LocalImageResolver, LocalUrlPolicy } from '@rhemlet/engine/react';
-import type { SourceRange } from '../core/position';
+import { buildLineIndex, positionAt, type SourceRange } from '../core/position';
 import {
   sameDocumentSession,
   type DocumentIdentity,
@@ -753,45 +753,96 @@ export function findBestSourceElement(
   return bestContaining?.element ?? bestPreceding?.element ?? bestFollowing?.element ?? null;
 }
 
-let activeHighlightElement: HTMLElement | null = null;
+// A Markdown paragraph can span many authored lines. Resolve just the paragraph
+// being navigated, using explicit breaks so visual wrapping never changes a jump.
+function proseLines(paragraph: HTMLElement, source: string) {
+  if (!paragraph.matches('p[data-rhm-source-type="paragraph"]')) return null;
+  const range = parseSourceRangeElement(paragraph);
+  if (!range || range.end > source.length) return null;
+  const breaks = paragraph.querySelectorAll<HTMLBRElement>(':scope > br');
+  if (!breaks.length) return null;
+  const index = buildLineIndex(source.slice(range.start, range.end));
+  // Multiline inline syntax can consume newlines without rendering a break.
+  if (index.lineStarts.length !== breaks.length + 1) return null;
+  return { range, breaks, index };
+}
+
+export function clickedProseRange(event: MouseEvent, source: string): SourceRange | undefined {
+  const origin = event.target;
+  if (!(origin instanceof Element)) return;
+  const paragraph = origin.closest('p');
+  const lines = paragraph && proseLines(paragraph, source);
+  if (!lines) return;
+
+  const { range, breaks, index } = lines;
+  let line = 0;
+  for (const br of breaks) {
+    // Clicks in the empty space after a short line land on the paragraph itself.
+    const beforeClick = origin === paragraph
+      ? br.getBoundingClientRect().bottom < event.clientY
+      : Boolean(br.compareDocumentPosition(origin) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!beforeClick) break;
+    line++;
+  }
+  const next = index.lineStarts[line + 1] ?? index.textLength;
+  return {
+    start: range.start + index.lineStarts[line],
+    end: range.start + next - index.lineBreakLengths[line],
+  };
+}
+
+function proseLineElements(block: HTMLElement, source: string, offset: number): HTMLElement[] {
+  const lines = proseLines(block, source);
+  if (!lines) return [block];
+  const { range, breaks, index } = lines;
+  const { line } = positionAt(index, offset - range.start);
+  const elements: HTMLElement[] = [];
+  let child = line === 0 ? block.firstElementChild : breaks[line - 1].nextElementSibling;
+  while (child && child !== breaks[line]) {
+    if (child instanceof HTMLElement) elements.push(child);
+    child = child.nextElementSibling;
+  }
+  return elements.length ? elements : [block];
+}
+
+let activeHighlights: HTMLElement[] = [];
 let activeHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
- * Scroll the best matching DOM element for `range` smoothly into view and apply
+ * Scroll the best matching DOM element for `range` into view and apply
  * a brief highlight animation class.
  */
 export function revealSourceRange(
   container: ParentNode | null,
   range: SourceRange,
+  source = '',
 ): HTMLElement | null {
   if (!container) return null;
-  const target = findBestSourceElement(container, range);
-  if (!target) return null;
+  const block = findBestSourceElement(container, range);
+  if (!block) return null;
+  const elements = proseLineElements(block, source, range.start);
+  const target = elements[0];
 
   if (activeHighlightTimer !== null) {
     globalThis.clearTimeout(activeHighlightTimer);
     activeHighlightTimer = null;
   }
-  if (activeHighlightElement) {
-    activeHighlightElement.classList.remove(HIGHLIGHT_CLASS);
-    activeHighlightElement = null;
-  }
+  for (const element of activeHighlights) element.classList.remove(HIGHLIGHT_CLASS);
 
   if (typeof target.scrollIntoView === 'function') {
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Deferred paragraphs change height during a long animated scroll.
+    const behavior = target.closest('[data-rhm-long-prose]') ? 'instant' : 'smooth';
+    target.scrollIntoView({ behavior, block: 'center' });
   }
 
   // Restart CSS animation if re-triggered on the same element.
-  target.classList.remove(HIGHLIGHT_CLASS);
   void target.offsetWidth;
-  target.classList.add(HIGHLIGHT_CLASS);
-  activeHighlightElement = target;
+  for (const element of elements) element.classList.add(HIGHLIGHT_CLASS);
+  activeHighlights = elements;
 
   activeHighlightTimer = globalThis.setTimeout(() => {
-    target.classList.remove(HIGHLIGHT_CLASS);
-    if (activeHighlightElement === target) {
-      activeHighlightElement = null;
-    }
+    for (const element of activeHighlights) element.classList.remove(HIGHLIGHT_CLASS);
+    activeHighlights = [];
     activeHighlightTimer = null;
   }, HIGHLIGHT_DURATION_MS);
 

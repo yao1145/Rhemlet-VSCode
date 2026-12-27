@@ -411,6 +411,30 @@ if (parentPort) {
       await service.dispose();
     });
 
+    it.each(['js', 'wasm'] as const)('preserves prose lines and paragraph boundaries during %s edits', async (backend) => {
+      const service = new RhemletLanguageService({
+        transport: createInProcessTransport(createWorkerMessageHandler()),
+        defaultRuntimeOptions: { backend },
+      });
+      try {
+        const uri = 'file:///workspace/novel.md';
+        const line = '风吹过山脊。'.repeat(100);
+        const source = `# 第一章\r\n${line}\r\n风停了。\r\n\r\n天亮了。`;
+        const opened = await service.openDocument(uri, source, 1);
+        const offset = source.indexOf('\r\n风停');
+        expect(opened.document?.nodes.map(node => node.type)).toEqual(['heading', 'paragraph', 'paragraph']);
+        expect(opened.document?.nodes[1].children).toMatchObject([
+          { type: 'text', value: line },
+          { type: 'break', range: { start: offset, end: offset + 2 } },
+          { type: 'text', value: '风停了。' },
+        ]);
+        const edited = await service.updateDocument(uri, source + '\n下起雨来。', 2);
+        expect(edited.document?.nodes[2].children?.map(node => node.type)).toEqual(['text', 'break', 'text']);
+      } finally {
+        await service.dispose();
+      }
+    });
+
     it('separates doc.configKey and doc.hostConfigKey matching createReactHost().config.key and custom project config', async () => {
       const defaultHostKey = createReactHost().config.key;
       expect(DEFAULT_HOST_CONFIG_KEY).toBe(defaultHostKey);
@@ -427,7 +451,7 @@ if (parentPort) {
           1,
         );
         expect(defaultRes.accepted).toBe(true);
-        expect(defaultRes.doc.configKey).toBe(localCompileOptionsKey({}));
+        expect(defaultRes.doc.configKey).toBe(localCompileOptionsKey({ markdownBreaks: true }));
         expect(defaultRes.doc.hostConfigKey).toBe(defaultHostKey);
 
         const customRoot = 'file:///workspace/custom-host';
@@ -444,7 +468,7 @@ if (parentPort) {
         );
         expect(customRes.accepted).toBe(true);
         expect(customRes.doc.configKey).toBe(
-          localCompileOptionsKey({ config: customConfig, hostComponents: undefined }),
+          localCompileOptionsKey({ markdownBreaks: true, config: customConfig, hostComponents: undefined }),
         );
         expect(customRes.doc.hostConfigKey).toBe(customConfig.key);
         expect(service.getDocument(customUri)?.doc.hostConfigKey).toBe(customConfig.key);
