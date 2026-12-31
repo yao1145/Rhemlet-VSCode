@@ -801,7 +801,7 @@ describe('VS Code extension host integration', () => {
   it('syncs diagnostics with UTF-16 & macro relatedInformation, clears on fix, and reclaims session on close', async () => {
     const docPath = path.join(tmpDir, 'macro-test.rmd');
     const broken = [
-      '<!-- rhemlet: local-draft-4 + macros -->',
+      '<!-- rhemlet: v1 + macros -->',
       '# 标题 😀',
       '',
       '<macro name="alpha" params="amount">',

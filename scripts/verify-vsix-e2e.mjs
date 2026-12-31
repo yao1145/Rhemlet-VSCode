@@ -1268,7 +1268,7 @@ async function main() {
                   parameters: { threshold: 30 },
                   stateFile: {
                     format: 'rhemlet-state/v1',
-                    syntax: 'local-draft-4',
+                    syntax: 'v1',
                     sourceDigest: expectedDigest,
                     parameters: { threshold: 30 },
                   },
