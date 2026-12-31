@@ -12,10 +12,10 @@ Author, diagnose, preview, and export interactive `.rmd` documents directly in V
   code --install-extension rhemlet.rhemlet-vscode
   ```
 
-- **GitHub Release `.vsix`**: Download `rhemlet-vscode-0.1.1.vsix` (and `rhemlet-vscode-0.1.1.vsix.sha256` for checksum verification) from [GitHub Releases](https://github.com/yao1145/Rhemlet-VSCode/releases), then run:
+- **GitHub Release `.vsix`**: Download `rhemlet-vscode-0.2.0.vsix` (and `rhemlet-vscode-0.2.0.vsix.sha256` for checksum verification) from [GitHub Releases](https://github.com/yao1145/Rhemlet-VSCode/releases), then run:
 
   ```sh
-  code --install-extension rhemlet-vscode-0.1.1.vsix
+  code --install-extension rhemlet-vscode-0.2.0.vsix
   ```
 
   You can also run **Extensions: Install from VSIX...** in VS Code's Command Palette and select the downloaded file.
@@ -123,10 +123,10 @@ The extension ships `playwright-core` and renders static document views through 
 Project extensions build a preview and an offline bundle, including for theme-only projects. Install the following dependencies in the trusted workspace before enabling the extension directories or a custom entry module (`rhemlet.projectExtensions.extensionsEntry`).
 
 ```sh
-npm install -D vite@^8 @rhemlet/engine@0.12.2 react@^19 react-dom@^19
+npm install -D vite@^8 @rhemlet/engine@0.13.0 react@^19 react-dom@^19
 ```
 
-For a pre-release build, use the matching local engine tarball in place of `@rhemlet/engine@0.12.2`. Update plugin source imports from `reactive-md/…` to `@rhemlet/engine/…` and rebuild the project extensions.
+For a pre-release build, use the matching local engine tarball in place of `@rhemlet/engine@0.13.0`. Update plugin source imports from `reactive-md/…` to `@rhemlet/engine/…` and rebuild the project extensions.
 
 ## Building from Source
 
@@ -145,12 +145,12 @@ Optional release checks used in GitHub Actions CI:
 
 ```sh
 npx vsce package --githubBranch main
-node scripts/check-vsix.mjs rhemlet-vscode-0.1.1.vsix
+node scripts/check-vsix.mjs rhemlet-vscode-0.2.0.vsix
 npx --yes playwright@1.64.1 install chromium
-node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.1.1.vsix
+node scripts/verify-vsix-e2e.mjs rhemlet-vscode-0.2.0.vsix
 ```
 
-Release tags for this extension use `v-rhemlet-<version>` (for example, `v-rhemlet-0.1.1`). Select that tag when dispatching the publish workflow. The original `v0.1.0` tag points to the ReactiveMD extension and its old workflow; leave it in place. The new tags still match the production environment’s `v*` rule.
+Release tags for this extension use `v-rhemlet-<version>` (for example, `v-rhemlet-0.2.0`). Select that tag when dispatching the publish workflow. The original `v0.1.0` tag points to the ReactiveMD extension and its old workflow; leave it in place. The new tags still match the production environment’s `v*` rule.
 
 `verify-vsix-e2e.mjs` runs headless Chromium and a pure Node harness that loads the unpacked `dist/extension.cjs` (no VS Code GUI or display server needed). It reads engine examples directly from the installed `@rhemlet/engine` package (falling back to a sibling `Rhemlet` or legacy `ReactiveMD` checkout if absent), tests directory theme discovery using all three SCI-FI stylesheets shipped with that same engine, and writes `../artifacts/vsix-e2e-report.json`. To test a real Market checkout, set `RHEMLET_TEST_THEME_DIR` to the absolute path of its `theme/sci-fi` directory.
 

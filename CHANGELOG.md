@@ -2,6 +2,16 @@
 
 All notable changes to `rhemlet-vscode` are documented in this file.
 
+## [0.2.0] - 2026-12-31
+
+### Changed
+
+- Updated the bundled engine to `@rhemlet/engine` `0.13.0`, bringing `v1` syntax support while retaining compatibility with `local-draft-4` documents.
+
+### Tests
+
+- Updated the VS Code host integration test (`tests/vscode-host-integration.test.ts`) and unpacked VSIX end-to-end verification (`scripts/verify-vsix-e2e.mjs`) to use `v1` syntax headers and state metadata alongside legacy inputs.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added
