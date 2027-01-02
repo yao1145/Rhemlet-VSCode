@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -754,7 +754,7 @@ describe('VS Code extension host integration', () => {
   let storageDir: string;
 
   beforeEach(() => {
-    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-host-'));
+    tmpDir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-host-')));
     storageDir = path.join(tmpDir, 'storage');
 
     mockState.legacyExtensionEnabled = false;
@@ -1737,7 +1737,7 @@ describe('VS Code extension host integration', () => {
     const enPath = path.join(guidesDir, 'local-guide-en.rmd');
     const chPath = path.join(guidesDir, 'local-guide-ch.md');
     const refPath = path.join(refDir, 'syntax.md');
-    const outsideDir = mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-link-outside-'));
+    const outsideDir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'rhm-vscode-link-outside-')));
     const outsidePath = path.join(outsideDir, 'secret.md');
     writeFileSync(enPath, '**English** · [中文](local-guide-ch.md)\n');
     writeFileSync(chPath, '# 中文\n');

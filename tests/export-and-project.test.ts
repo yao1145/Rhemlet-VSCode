@@ -58,7 +58,7 @@ it('exports a large Markdown PNG without resolving its data URL as a local file'
 });
 
 async function makeTempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  const dir = fs.realpathSync.native(await mkdtemp(path.join(os.tmpdir(), prefix)));
   tempDirs.push(dir);
   return dir;
 }

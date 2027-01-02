@@ -71,7 +71,7 @@ jobs:
 
       - name: Cache Playwright Chromium
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-1.64.1
@@ -85,7 +85,7 @@ jobs:
         run: npx --yes playwright@1.64.1 install-deps chromium
 
       - name: Cache VS Code test assets
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .vscode-test
           key: vscode-test-${{ runner.os }}-${{ hashFiles('package.json') }}

@@ -54,7 +54,7 @@ const VALID_WEBP = Buffer.from([
 ]);
 
 function createTempDir(prefix: string): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 describe('core/position', () => {
