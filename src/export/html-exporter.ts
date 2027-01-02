@@ -6,9 +6,7 @@
  * Node-only module.
  */
 
-import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { open, rename, mkdir, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
 import {
   applyLocalState,
@@ -35,11 +33,14 @@ import { createReactHost, type LocalComponentStateDocument, type LocalReactHost 
 import { renderLocalStaticDocument } from '@rhemlet/engine/react/server';
 import type { LocalStandaloneBuild } from '@rhemlet/engine/build';
 import { DEFAULT_COMPILE_OPTIONS } from '../core/compile-options';
+import { writeFileAtomically } from '../core/file-io';
 import {
   collectInlineExportAssets,
   createExportAssetPolicy,
   type RejectedAsset,
 } from './asset-collector';
+
+export { writeFileAtomically };
 
 export type HtmlExportMode = 'interactive' | 'static';
 export type HtmlAssetMode = 'inline' | 'omit';
@@ -171,6 +172,12 @@ function readBundledAsset(
   fallbackId: 'runtime' | 'base-css' | 'print-css' | 'notices',
 ): string {
   if (extensionAssetsDir) {
+    if (fallbackId === 'notices') {
+      const rootCandidate = path.resolve(extensionAssetsDir, '..', '..', fileName);
+      if (existsSync(rootCandidate)) {
+        return readFileSync(rootCandidate, 'utf8');
+      }
+    }
     const candidate = path.join(extensionAssetsDir, fileName);
     if (existsSync(candidate)) {
       return readFileSync(candidate, 'utf8');
@@ -183,47 +190,6 @@ function formatDiagnostics(diagnostics: readonly Diagnostic[]): string {
   return diagnostics
     .map((d) => `[${d.code}] ${d.line}:${d.column} ${d.message}`)
     .join('\n');
-}
-
-/**
- * Atomically write `content` to `targetPath` by writing to a sibling temp file,
- * calling `fsync`, closing, and renaming over the destination. Cleans up the
- * temporary file on any error.
- */
-export async function writeFileAtomically(
-  targetPath: string,
-  content: string | Uint8Array,
-): Promise<void> {
-  const dir = path.dirname(targetPath);
-  await mkdir(dir, { recursive: true });
-  const tempPath = `${targetPath}.rhm-tmp-${randomBytes(8).toString('hex')}`;
-  let handle: Awaited<ReturnType<typeof open>> | undefined;
-  try {
-    handle = await open(tempPath, 'w');
-    if (typeof content === 'string') {
-      await handle.writeFile(content, 'utf8');
-    } else {
-      await handle.writeFile(content);
-    }
-    await handle.sync();
-    await handle.close();
-    handle = undefined;
-    await rename(tempPath, targetPath);
-  } catch (error) {
-    if (handle !== undefined) {
-      try {
-        await handle.close();
-      } catch {
-        // Best-effort close before unlink.
-      }
-    }
-    try {
-      await unlink(tempPath);
-    } catch {
-      // Temp file may not exist yet or was already removed.
-    }
-    throw error;
-  }
 }
 
 /**

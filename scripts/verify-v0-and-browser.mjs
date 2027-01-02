@@ -71,7 +71,7 @@ const ASSETS_DIR = path.join(DIST_DIR, 'assets');
 const STANDALONE_JS = path.join(ASSETS_DIR, 'standalone.js');
 const STYLES_CSS = path.join(ASSETS_DIR, 'styles.css');
 const PRINT_CSS = path.join(ASSETS_DIR, 'print.css');
-const NOTICES_MD = path.join(ASSETS_DIR, 'THIRD_PARTY_NOTICES.md');
+const NOTICES_MD = path.join(REPO_ROOT, 'THIRD_PARTY_NOTICES.md');
 
 const EXAMPLES = {
   sliderFormula: path.join(REPO_ROOT, 'examples', 'slider-formula.rmd'),

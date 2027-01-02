@@ -27,11 +27,18 @@ export function isRhemletDocument(
   return doc !== undefined && (doc.languageId === RHEMLET_LANGUAGE_ID || previews?.hasOpenPreview(doc.uri) === true);
 }
 
+function getDocumentTextLength(document: vscode.TextDocument): number {
+  if (typeof document.lineCount === 'number' && Number.isFinite(document.lineCount) && document.lineCount >= 0) {
+    return document.offsetAt(new vscode.Position(document.lineCount, 0));
+  }
+  return document.getText().length;
+}
+
 export function sourceRangeToVsCodeRange(
   document: vscode.TextDocument,
   range: SourceRange,
+  textLength = getDocumentTextLength(document),
 ): vscode.Range {
-  const textLength = document.getText().length;
   const startOffset = Math.max(0, Math.min(Math.trunc(range.start), textLength));
   const rawEnd = Math.max(0, Math.min(Math.trunc(range.end), textLength));
   const endOffset = rawEnd < startOffset ? startOffset : rawEnd;
@@ -84,13 +91,14 @@ export function syncDiagnostics(
     return;
   }
 
+  const textLength = getDocumentTextLength(document);
   const mapped = diagnostics.map((diag) => {
     const severity =
       diag.severity === 'error'
         ? vscode.DiagnosticSeverity.Error
         : vscode.DiagnosticSeverity.Warning;
     const item = new vscode.Diagnostic(
-      sourceRangeToVsCodeRange(document, diag.range),
+      sourceRangeToVsCodeRange(document, diag.range, textLength),
       diag.message,
       severity,
     );
@@ -101,7 +109,7 @@ export function syncDiagnostics(
       item.relatedInformation = diag.relatedInformation.map(
         (info) =>
           new vscode.DiagnosticRelatedInformation(
-            new vscode.Location(document.uri, sourceRangeToVsCodeRange(document, info.range)),
+            new vscode.Location(document.uri, sourceRangeToVsCodeRange(document, info.range, textLength)),
             info.message,
           ),
       );
@@ -137,9 +145,10 @@ export function createCompletionProvider(
       );
       if (token.isCancellationRequested) return undefined;
 
+      const textLength = getDocumentTextLength(document);
       return items.map((entry) => {
         const item = new vscode.CompletionItem(entry.label, mapCompletionKind(entry.kind));
-        item.range = sourceRangeToVsCodeRange(document, entry.range);
+        item.range = sourceRangeToVsCodeRange(document, entry.range, textLength);
         if (entry.detail) {
           item.detail = entry.detail;
         }
@@ -258,8 +267,9 @@ export function createReferenceProvider(
         context.includeDeclaration,
       );
       if (refs.length === 0) return [];
+      const textLength = getDocumentTextLength(document);
       return refs.map(
-        (ref) => new vscode.Location(document.uri, sourceRangeToVsCodeRange(document, ref.range)),
+        (ref) => new vscode.Location(document.uri, sourceRangeToVsCodeRange(document, ref.range, textLength)),
       );
     },
   };
@@ -303,10 +313,11 @@ export function createRenameProvider(
       }
 
       const edit = new vscode.WorkspaceEdit();
+      const textLength = getDocumentTextLength(document);
       for (const item of result.payload.edits) {
         edit.replace(
           document.uri,
-          sourceRangeToVsCodeRange(document, item.range),
+          sourceRangeToVsCodeRange(document, item.range, textLength),
           item.text,
         );
       }
@@ -339,12 +350,13 @@ export function createCodeActionProvider(
         return [];
       }
 
+      const textLength = getDocumentTextLength(document);
       return fixes.map((entry) => {
         const action = new vscode.CodeAction(entry.title, vscode.CodeActionKind.QuickFix);
         const edit = new vscode.WorkspaceEdit();
         edit.replace(
           document.uri,
-          sourceRangeToVsCodeRange(document, entry.fix.range),
+          sourceRangeToVsCodeRange(document, entry.fix.range, textLength),
           entry.fix.text,
         );
         action.edit = edit;
@@ -354,7 +366,7 @@ export function createCodeActionProvider(
             d.code === entry.diagnostic.code ||
             (typeof d.code === 'object' && d.code?.value === entry.diagnostic.code);
           if (!codeMatches) return false;
-          const diagRange = sourceRangeToVsCodeRange(document, entry.diagnostic.range);
+          const diagRange = sourceRangeToVsCodeRange(document, entry.diagnostic.range, textLength);
           return d.range.intersection(diagRange) !== undefined || d.range.isEqual(diagRange);
         });
         if (matchingDiags.length > 0) {
@@ -406,9 +418,10 @@ export function createDocumentSymbolProvider(
   return {
     provideDocumentSymbols(document) {
       const symbols = languageService.getDocumentSymbols(document.uri.toString());
+      const textLength = getDocumentTextLength(document);
       return symbols.map((sym) => {
-        const range = sourceRangeToVsCodeRange(document, sym.range);
-        const rawSelection = sourceRangeToVsCodeRange(document, sym.selectionRange);
+        const range = sourceRangeToVsCodeRange(document, sym.range, textLength);
+        const rawSelection = sourceRangeToVsCodeRange(document, sym.selectionRange, textLength);
         // VS Code requires selectionRange to be contained within range.
         const selectionRange = range.contains(rawSelection) ? rawSelection : range;
         const detail = sym.detail ?? (sym.level !== undefined ? `H${sym.level}` : '');

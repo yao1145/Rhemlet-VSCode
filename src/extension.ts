@@ -4,7 +4,6 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ProjectManager } from './project/project-manager';
 import { RhemletLanguageService } from './service/language-service';
 import { WorkerClient } from './service/worker-client';
 import {
@@ -21,6 +20,7 @@ import {
   resolveWorkspaceRoot,
   toWorkerRuntimeOptions,
 } from './vscode/config';
+import { LazyProjectManager } from './vscode/lazy-project-manager';
 import { PreviewManager } from './vscode/preview-manager';
 import {
   clearDiagnostics,
@@ -34,11 +34,14 @@ interface ExtensionRuntimeState {
   readonly diagnostics: vscode.DiagnosticCollection;
   readonly workerClient: WorkerClient;
   readonly languageService: RhemletLanguageService;
-  readonly projectManager: ProjectManager;
+  readonly projectManager: LazyProjectManager;
   readonly previewManager: PreviewManager;
   readonly watchers: Map<string, vscode.FileSystemWatcher[]>;
   readonly reloadTimers: Map<string, ReturnType<typeof setTimeout>>;
+  selectionRevealTimer?: ReturnType<typeof setTimeout>;
 }
+
+const SELECTION_REVEAL_DEBOUNCE_MS = 80;
 
 let activeRuntime: ExtensionRuntimeState | undefined;
 
@@ -170,7 +173,9 @@ async function syncAllWorkspaceFolders(state: ExtensionRuntimeState, event?: vsc
       await reloadWorkspaceFolder(state, folder);
     } else {
       disposeWatchersForRoot(state, folder.uri.fsPath);
-      await state.projectManager.loadWorkspace(buildWorkspaceProjectConfig(folder));
+      if (state.projectManager.getState(folder.uri.fsPath)) {
+        await state.projectManager.loadWorkspace(buildWorkspaceProjectConfig(folder));
+      }
       const outcomes = await state.languageService.setWorkspaceConfig(folder.uri.fsPath, undefined);
       publishWorkspaceConfigOutcomes(state, outcomes);
       state.previewManager.refreshProjectRoot(folder.uri.fsPath);
@@ -211,7 +216,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   const cacheDir = path.join(context.globalStorageUri.fsPath, 'project-cache');
-  const projectManager = new ProjectManager({ cacheDir });
+  const projectManager = new LazyProjectManager({ cacheDir });
   const previewManager = new PreviewManager({
     extensionPath: context.extensionPath,
     projectManager,
@@ -260,6 +265,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void analyzeDocument(state, doc, 'open');
     }),
     vscode.workspace.onDidChangeTextDocument((event) => {
+      if (Array.isArray(event.contentChanges) && event.contentChanges.length === 0) return;
       void analyzeDocument(state, event.document, 'update');
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
@@ -280,7 +286,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (!selection) return;
       const start = doc.offsetAt(selection.start);
       const end = doc.offsetAt(selection.end);
-      previewManager.revealSourceRange(doc.uri.toString(), { start, end });
+      const uriString = doc.uri.toString();
+      if (state.selectionRevealTimer !== undefined) {
+        clearTimeout(state.selectionRevealTimer);
+      }
+      state.selectionRevealTimer = setTimeout(() => {
+        state.selectionRevealTimer = undefined;
+        previewManager.revealSourceRange(uriString, { start, end });
+      }, SELECTION_REVEAL_DEBOUNCE_MS);
     }),
     vscode.window.onDidChangeActiveColorTheme(() => {
       previewManager.updateTheme();
@@ -293,9 +306,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
       if (affectsRhemletConfiguration(event, 'preview.colorScheme')) {
         previewManager.updateTheme();
-      }
-      if (affectsRhemletConfiguration(event, 'preview.locale')) {
-        previewManager.refreshAll();
       }
       if (affectsRhemletConfiguration(event, 'projectExtensions')) {
         void syncAllWorkspaceFolders(state, event);
@@ -349,6 +359,10 @@ export async function deactivate(): Promise<void> {
   activeRuntime = undefined;
   if (!state) return;
 
+  if (state.selectionRevealTimer !== undefined) {
+    clearTimeout(state.selectionRevealTimer);
+    state.selectionRevealTimer = undefined;
+  }
   for (const rootKey of [...state.watchers.keys()]) {
     disposeWatchersForRoot(state, rootKey);
   }

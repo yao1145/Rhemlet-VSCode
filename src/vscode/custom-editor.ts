@@ -20,6 +20,14 @@ function isRhemletCustomEditorTabActive(): boolean {
   return viewType === RHEMLET_CUSTOM_EDITOR_VIEW_TYPE;
 }
 
+function updateActiveCustomEditorContext(): void {
+  void vscode.commands.executeCommand(
+    'setContext',
+    RHEMLET_CUSTOM_EDITOR_CONTEXT_KEY,
+    isRhemletCustomEditorTabActive(),
+  );
+}
+
 class RhemletCustomEditorProvider implements vscode.CustomTextEditorProvider {
   constructor(private readonly deps: CommandDependencies) {}
 
@@ -50,11 +58,7 @@ class RhemletCustomEditorProvider implements vscode.CustomTextEditorProvider {
       });
     }
 
-    void vscode.commands.executeCommand(
-      'setContext',
-      RHEMLET_CUSTOM_EDITOR_CONTEXT_KEY,
-      true,
-    );
+    updateActiveCustomEditorContext();
   }
 }
 
@@ -73,13 +77,7 @@ export function registerRhemletCustomEditor(deps: CommandDependencies): void {
     ),
   );
 
-  const updateActiveContext = () => {
-    void vscode.commands.executeCommand(
-      'setContext',
-      RHEMLET_CUSTOM_EDITOR_CONTEXT_KEY,
-      isRhemletCustomEditorTabActive(),
-    );
-  };
+  const updateActiveContext = updateActiveCustomEditorContext;
 
   const tabGroups = vscode.window.tabGroups;
   if (tabGroups?.onDidChangeTabs) {

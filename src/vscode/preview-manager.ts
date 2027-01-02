@@ -22,7 +22,7 @@ import {
 } from '../core/protocol';
 import { buildWebviewCsp, createCspNonce, resolveSafeLinkTarget } from '../core/security';
 import { resolveWebviewAssetPaths } from '../export/asset-collector';
-import type { ProjectManager } from '../project/project-manager';
+import type { ProjectManagerLike } from './lazy-project-manager';
 import { readRhemletConfig, resolveWorkspaceRoot } from './config';
 
 interface PendingStateRequest {
@@ -75,6 +75,7 @@ interface PreviewPanelEntry {
   ready: boolean;
   hasValidPreview: boolean;
   lastSnapshot?: PreviewRenderPayload;
+  lastPostedSnapshot?: PreviewRenderPayload;
   activeDoc?: DocumentIdentity;
   projectScriptPath?: string;
   readonly pendingStateRequests: Map<string, PendingStateRequest>;
@@ -83,7 +84,7 @@ interface PreviewPanelEntry {
 export interface PreviewManagerOptions {
   readonly onLastClosed?: (uri: vscode.Uri) => void;
   readonly extensionPath: string;
-  readonly projectManager: ProjectManager;
+  readonly projectManager: Pick<ProjectManagerLike, 'getState'>;
   readonly outputChannel: vscode.OutputChannel;
 }
 
@@ -149,7 +150,7 @@ export function buildPreviewWebviewHtml(params: {
 
 export class PreviewManager implements vscode.Disposable {
   private readonly extensionPath: string;
-  private readonly projectManager: ProjectManager;
+  private readonly projectManager: Pick<ProjectManagerLike, 'getState'>;
   private readonly outputChannel: vscode.OutputChannel;
   private readonly entriesByUri = new Map<string, Set<PreviewPanelEntry>>();
   private readonly standaloneByUri = new Map<string, PreviewPanelEntry>();
@@ -194,6 +195,13 @@ export class PreviewManager implements vscode.Disposable {
   getActiveDoc(uri: vscode.Uri | string): DocumentIdentity | undefined {
     const key = typeof uri === 'string' ? uri : uri.toString();
     return this.getPreferredEntry(key)?.activeDoc;
+  }
+
+  getActivePreviewUri(): string | undefined {
+    for (const entry of this.allEntries()) {
+      if (entry.panel.active) return entry.uriString;
+    }
+    return undefined;
   }
 
   hasValidPreview(uri: vscode.Uri | string): boolean {
@@ -290,6 +298,7 @@ export class PreviewManager implements vscode.Disposable {
 
     entry.ready = false;
     entry.hasValidPreview = false;
+    entry.lastPostedSnapshot = undefined;
     // Note: preview.js MUST load before projectScriptUri so globalThis.__RHM_WEBVIEW_MODULES__
     // is already installed when the project host bundle runs.
     webview.html = buildPreviewWebviewHtml({
@@ -362,6 +371,7 @@ export class PreviewManager implements vscode.Disposable {
       entry.hasValidPreview = true;
     }
 
+    entry.lastPostedSnapshot = payload;
     void entry.panel.webview.postMessage(message);
   }
 
@@ -385,7 +395,12 @@ export class PreviewManager implements vscode.Disposable {
         this.handleWebviewMessage(entry, raw);
       }),
       entry.panel.onDidChangeViewState((event) => {
-        if (event.webviewPanel.visible && entry.ready && entry.lastSnapshot) {
+        if (
+          event.webviewPanel.visible &&
+          entry.ready &&
+          entry.lastSnapshot &&
+          entry.lastPostedSnapshot !== entry.lastSnapshot
+        ) {
           this.postSnapshot(entry, entry.lastSnapshot);
         }
       }),

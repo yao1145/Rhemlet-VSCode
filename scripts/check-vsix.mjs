@@ -33,6 +33,8 @@ const REQUIRED_EXTENSION_FILES = [
   ['media/preview-light.svg'],
   ['media/preview-dark.svg'],
   ['dist/extension.cjs'],
+  ['dist/export.cjs'],
+  ['dist/project-manager.cjs'],
   ['dist/worker/analysis-worker.mjs'],
   ['dist/worker/rhemlet-compiler-v3.wasm'],
   ['dist/webview/preview.js'],
@@ -43,6 +45,18 @@ const REQUIRED_EXTENSION_FILES = [
 ];
 
 const FORBIDDEN_TOP_LEVEL_DIRS = ['node_modules', 'src', 'tests', 'vendor', '.git'];
+
+const FORBIDDEN_ANYWHERE_PATTERNS = [
+  /\.map$/i,
+  /^extension\/node_modules\/playwright-core\/types(?:\/|$)/,
+  /^extension\/node_modules\/playwright-core\/lib\/vite(?:\/|$)/,
+  /^extension\/node_modules\/playwright-core\/lib\/tools(?:\/|$)/,
+  /^extension\/node_modules\/playwright-core\/bin(?:\/|$)/,
+  /^extension\/node_modules\/playwright-core\/lib\/webp_codec\.wasm$/,
+  /(?:^|\/)minimal\.css$/,
+  /(?:^|\/)standalone\.css$/,
+  /^extension\/dist\/assets\/THIRD_PARTY_NOTICES\.md$/,
+];
 
 function bytesToMiB(bytes) {
   return (bytes / (1024 * 1024)).toFixed(2);
@@ -209,13 +223,8 @@ function validateMetadata(pkg, entryNames, failures) {
 }
 
 function main() {
-  const targetArg = process.argv[2];
-  if (!targetArg) {
-    process.stderr.write('Usage: node scripts/check-vsix.mjs <path-to.vsix>\n');
-    process.exitCode = 1;
-    return;
-  }
-
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const targetArg = process.argv[2] ?? `${manifest.name}-${manifest.version}.vsix`;
   const vsixPath = path.resolve(targetArg);
   if (!existsSync(vsixPath)) {
     process.stderr.write(`VSIX check failed: file not found: ${vsixPath}\n`);
@@ -246,15 +255,19 @@ function main() {
     }
   }
 
-  // 2. Check no unwanted directories or source maps are packed.
-  // Only the pure-JS cross-platform `playwright-core` PDF driver is allowed under node_modules/.
+  // 2. Check no unwanted directories, dead playwright-core subtrees, unused CSS, duplicate notices, or source maps are packed.
+  // Only the minimal runtime files of `playwright-core` are allowed under node_modules/.
   const unwantedFiles = [];
   const forbiddenPattern = new RegExp(`^(?:extension/)?(?:${FORBIDDEN_TOP_LEVEL_DIRS.map((d) => d.replace('.', '\\.')).join('|')})(?:/|$)`);
   for (const name of entryNames) {
+    if (FORBIDDEN_ANYWHERE_PATTERNS.some((re) => re.test(name))) {
+      unwantedFiles.push(name);
+      continue;
+    }
     if (name.startsWith('extension/node_modules/playwright-core/')) {
       continue;
     }
-    if (forbiddenPattern.test(name) || name.endsWith('.map')) {
+    if (forbiddenPattern.test(name)) {
       unwantedFiles.push(name);
     }
   }

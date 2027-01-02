@@ -5,3 +5,7 @@ dist/
 coverage/
 tmp/
 examples/.vscode/
+
+# Agent instructions stay local
+AGENTS.md
+AGENTS-ch.md

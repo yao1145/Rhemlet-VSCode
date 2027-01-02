@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { compileLocal } from '@rhemlet/engine';
+import { completeLocalSource } from '@rhemlet/engine/authoring';
 import {
   buildLineIndex,
   clampOffset,
@@ -868,6 +869,58 @@ describe('manifest, TextMate grammar, and example documents', () => {
       }
     };
     checkRegexes(grammar.repository);
+  });
+
+  it('keeps TextMate built-in tags and expression functions synced with @rhemlet/engine', () => {
+    const grammarPath = path.join(repoRoot, 'syntaxes', 'rhemlet.tmLanguage.json');
+    const grammar = JSON.parse(fs.readFileSync(grammarPath, 'utf8')) as {
+      repository: {
+        'reactive-opening-tag': { begin: string };
+        'reactive-closing-tag': { match: string };
+        'expr-function': { match: string };
+      };
+    };
+
+    const extractAlternation = (pattern: string): string[] => {
+      const match = pattern.match(/\(\?:([^)]+)\)/);
+      expect(match, `Missing alternation group in pattern: ${pattern}`).not.toBeNull();
+      return match![1].split('|').map((item) => item.replace(/^\(/, ''));
+    };
+
+    const openTags = extractAlternation(grammar.repository['reactive-opening-tag'].begin);
+    const closeTags = extractAlternation(grammar.repository['reactive-closing-tag'].match);
+    const exprFunctions = extractAlternation(grammar.repository['expr-function'].match);
+
+    // Pull built-in tags from @rhemlet/engine/authoring (`use` is the macro call tag).
+    const authoringTags = completeLocalSource('<', 1)
+      .filter((item) => item.kind === 'tag')
+      .map((item) => item.label);
+    const expectedTags = new Set([...authoringTags, 'use']);
+
+    expect(expectedTags.has('css')).toBe(true);
+    expect(expectedTags.has('javascript')).toBe(true);
+    expect(new Set(openTags)).toEqual(expectedTags);
+    expect(new Set(closeTags)).toEqual(expectedTags);
+
+    for (const removed of ['callout', 'kpi', 'formula', 'live-value']) {
+      expect(openTags).not.toContain(removed);
+      expect(closeTags).not.toContain(removed);
+    }
+
+    // Verify all 6 previously missing expression functions are covered, and every
+    // listed function is recognized by @rhemlet/engine's expression compiler.
+    for (const fn of ['variance', 'stddev', 'median', 'quantile', 'select', 'derive']) {
+      expect(exprFunctions).toContain(fn);
+    }
+    const isUnknownFunction = (fn: string): boolean => {
+      const res = compileLocal(`{{ ${fn}() }}`, { strict: true });
+      return res.diagnostics.some(
+        (d) => d.code === 'local.expression.unknown-function' || /unknown function/i.test(d.message),
+      );
+    };
+    for (const fn of exprFunctions) {
+      expect(isUnknownFunction(fn), `Grammar function "${fn}" is unknown to @rhemlet/engine`).toBe(false);
+    }
   });
 
   it.each([

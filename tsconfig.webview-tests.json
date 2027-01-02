@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.webview.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src/webview/**/*.ts",
+    "src/webview/**/*.tsx",
+    "src/core/position.ts",
+    "src/core/protocol.ts",
+    "src/core/diagnostics.ts",
+    "tests/webview-controller.test.ts",
+    "tests/project-fixture.ts"
+  ]
+}

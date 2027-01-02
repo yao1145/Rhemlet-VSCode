@@ -19,10 +19,10 @@ import {
   type LocalPlaywrightApi,
   type LocalPlaywrightSource,
 } from '@rhemlet/engine/pdf';
+import { writeFileAtomically } from '../core/file-io';
 import { canUseCustomPdfExecutable } from '../core/security';
 import {
   exportDocumentToHtml,
-  writeFileAtomically,
   type ExportHtmlOptions,
 } from './html-exporter';
 

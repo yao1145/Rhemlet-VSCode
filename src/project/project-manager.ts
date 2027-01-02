@@ -29,8 +29,9 @@ import {
 } from '@rhemlet/engine/build';
 import type { LocalComponentCapabilities } from '@rhemlet/engine/sdk';
 import type { LocalReactHost } from '@rhemlet/engine/react';
+import { writeFileAtomically } from '../core/file-io';
 import { canUseProjectExtensions } from '../core/security';
-import { writeFileAtomically, type ExportProjectHost } from '../export/html-exporter';
+import type { ExportProjectHost } from '../export/html-exporter';
 
 export interface WorkspaceProjectConfig {
   readonly root: string;
@@ -204,17 +205,37 @@ function extractViteBuildFacade(mod: unknown): LocalViteApi | undefined {
   return undefined;
 }
 
-const projectPackages = {
-  vite: 'vite@^8',
-  '@rhemlet/engine': '@rhemlet/engine@0.12.2',
-  react: 'react@^19',
-  'react-dom': 'react-dom@^19',
-};
+declare const __RHM_ENGINE_VERSION__: string | undefined;
+
+export function getBundledEngineVersion(): string {
+  if (typeof __RHM_ENGINE_VERSION__ === 'string' && __RHM_ENGINE_VERSION__.length > 0) {
+    return __RHM_ENGINE_VERSION__;
+  }
+  const req = createRequire(
+    typeof __filename === 'string' && __filename.length > 0
+      ? __filename
+      : path.join(process.cwd(), 'package.json'),
+  );
+  const pkg = req('@rhemlet/engine/package.json') as { readonly version?: string };
+  if (typeof pkg.version === 'string' && pkg.version.length > 0) {
+    return pkg.version;
+  }
+  throw new Error('Could not determine bundled @rhemlet/engine version.');
+}
+
+function getProjectPackages(): Readonly<Record<string, string>> {
+  return {
+    vite: 'vite@^8',
+    '@rhemlet/engine': `@rhemlet/engine@${getBundledEngineVersion()}`,
+    react: 'react@^19',
+    'react-dom': 'react-dom@^19',
+  };
+}
 
 export async function resolveTrustedProjectVite(projectRoot: string): Promise<LocalViteApi> {
   const req = createRequire(path.resolve(projectRoot, 'package.json'));
   const missing: string[] = [];
-  for (const [name, spec] of Object.entries(projectPackages)) {
+  for (const [name, spec] of Object.entries(getProjectPackages())) {
     try {
       req.resolve(name === '@rhemlet/engine' ? '@rhemlet/engine/package.json' : name);
     } catch {
@@ -518,6 +539,7 @@ export class ProjectManager {
     isTrusted: boolean,
     enabled: boolean,
   ): Promise<WorkspaceProjectState> {
+    const hadPreviousActive = this.states.get(normalizedRoot)?.active !== undefined;
     const disabled: WorkspaceProjectState = Object.freeze({
       root: path.resolve(root),
       normalizedRoot,
@@ -531,7 +553,9 @@ export class ProjectManager {
       conflicts: Object.freeze([]),
     });
     this.emit(disabled);
-    await this.withCache(normalizedRoot, () => this.cleanupRootCache(normalizedRoot));
+    if (hadPreviousActive) {
+      await this.withCache(normalizedRoot, () => this.cleanupRootCache(normalizedRoot));
+    }
     return this.isLatestGeneration(normalizedRoot, gen)
       ? disabled
       : this.currentOrDisabledSnapshot(normalizedRoot, root);

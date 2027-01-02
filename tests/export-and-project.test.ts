@@ -29,7 +29,7 @@ import {
   linkProjectPackages,
   resolveEngineExamplePath,
 } from './project-fixture';
-import { ProjectManager } from '../src/project/project-manager';
+import { getBundledEngineVersion, ProjectManager } from '../src/project/project-manager';
 import { RhemletLanguageService } from '../src/service/language-service';
 import { createInProcessTransport } from '../src/service/worker-client';
 import { createWorkerMessageHandler } from '../src/worker/analysis-worker';
@@ -448,14 +448,21 @@ describe('V-Project ProjectManager (p4-discount-selector + sci-fi)', () => {
     '',
   ].join('\n');
 
-  it('reports only missing project dependencies before attempting a build', async () => {
+  it('reports only missing project dependencies with the installed @rhemlet/engine version before attempting a build', async () => {
+    const installedEnginePkg = JSON.parse(
+      await readFile(path.join(WORKSPACE_ROOT, 'node_modules', '@rhemlet', 'engine', 'package.json'), 'utf8'),
+    ) as { readonly version: string };
+    expect(getBundledEngineVersion()).toBe(installedEnginePkg.version);
+
     const root = await makeTempDir('rhm-proj-incomplete-');
     linkProjectPackages(root, ['vite']);
     const manager = new ProjectManager({ cacheDir: await makeTempDir('rhm-proj-cache-') });
     try {
       const state = await manager.loadWorkspace({ root, isTrusted: true, enabled: true });
       expect(state.status).toBe('error');
-      expect(state.lastError).toContain('npm install -D @rhemlet/engine@0.12.2 react@^19 react-dom@^19');
+      expect(state.lastError).toContain(
+        `npm install -D @rhemlet/engine@${installedEnginePkg.version} react@^19 react-dom@^19`,
+      );
     } finally {
       await manager.dispose();
     }

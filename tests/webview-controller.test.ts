@@ -149,8 +149,8 @@ describe('PreviewController & structured-samples evaluation', () => {
     const brokenSource = '<slider bind="rate" label="Rate" min="0" max="10" initial="4">\n\n<data-table label="T">';
     const tolerantCompiled = compileLocal(brokenSource, { strict: false });
     expect(tolerantCompiled.ok).toBe(true);
+    if (!tolerantCompiled.ok) return;
     expect(tolerantCompiled.document).toBeDefined();
-    if (!tolerantCompiled.document) return;
 
     const diag = {
       code: 'local.tag.unclosed',

@@ -40,6 +40,15 @@ function resolvePackageAsset(specifier) {
   }
 }
 
+function readEngineVersion() {
+  const pkgPath = resolvePackageAsset('@rhemlet/engine/package.json');
+  const pkgJson = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  if (typeof pkgJson.version !== 'string' || pkgJson.version.length === 0) {
+    throw new Error('Could not read version from @rhemlet/engine/package.json');
+  }
+  return pkgJson.version;
+}
+
 function ensureDir(dir) {
   mkdirSync(dir, { recursive: true });
 }
@@ -65,24 +74,63 @@ function rewriteCssFontUrls(cssText) {
 const minify = process.env.RHM_NO_MINIFY !== '1';
 const sourcemap = process.env.RHM_SOURCEMAP === '1';
 
-async function buildExtensionHost() {
+const NODE_EXTERNALS = ['vscode', 'playwright', 'playwright-core', 'vite', 'esbuild', 'fsevents'];
+
+async function buildExtensionHost(engineVersion) {
   const entry = path.join(root, 'src', 'extension.ts');
-  if (!existsSync(entry)) {
-    throw new Error(`Missing extension host entry: ${path.relative(root, entry)}`);
+  const exportEntry = path.join(root, 'src', 'export', 'index.ts');
+  const projectEntry = path.join(root, 'src', 'project', 'project-manager.ts');
+
+  for (const [label, filePath] of [
+    ['extension host', entry],
+    ['export chunk', exportEntry],
+    ['project-manager chunk', projectEntry],
+  ]) {
+    if (!existsSync(filePath)) {
+      throw new Error(`Missing ${label} entry: ${path.relative(root, filePath)}`);
+    }
   }
 
-  await esbuild.build({
-    entryPoints: [entry],
-    outfile: path.join(distDir, 'extension.cjs'),
+  const shared = {
     bundle: true,
     minify,
     format: 'cjs',
     platform: 'node',
     target: 'node22',
     sourcemap,
-    external: ['vscode', 'playwright', 'playwright-core', 'vite', 'esbuild', 'fsevents'],
     logLevel: 'info',
-  });
+  };
+
+  await Promise.all([
+    esbuild.build({
+      ...shared,
+      entryPoints: [entry],
+      outfile: path.join(distDir, 'extension.cjs'),
+      external: [...NODE_EXTERNALS, './export.cjs', './project-manager.cjs'],
+      define: {
+        __RHM_USE_LAZY_CHUNKS__: 'true',
+        __RHM_ENGINE_VERSION__: JSON.stringify(engineVersion),
+      },
+    }),
+    esbuild.build({
+      ...shared,
+      entryPoints: [exportEntry],
+      outfile: path.join(distDir, 'export.cjs'),
+      external: NODE_EXTERNALS,
+      define: {
+        __RHM_ENGINE_VERSION__: JSON.stringify(engineVersion),
+      },
+    }),
+    esbuild.build({
+      ...shared,
+      entryPoints: [projectEntry],
+      outfile: path.join(distDir, 'project-manager.cjs'),
+      external: NODE_EXTERNALS,
+      define: {
+        __RHM_ENGINE_VERSION__: JSON.stringify(engineVersion),
+      },
+    }),
+  ]);
 }
 
 async function buildAnalysisWorker() {
@@ -168,9 +216,7 @@ function copyOfflineAssets() {
   const copies = [
     ['@rhemlet/engine/assets/standalone.js', 'standalone.js'],
     ['@rhemlet/engine/styles.css', 'styles.css'],
-    ['@rhemlet/engine/styles/minimal.css', 'minimal.css'],
     ['@rhemlet/engine/print.css', 'print.css'],
-    ['@rhemlet/engine/notices', 'THIRD_PARTY_NOTICES.md'],
   ];
 
   for (const [specifier, destName] of copies) {
@@ -178,29 +224,23 @@ function copyOfflineAssets() {
     copyIfExists(src, path.join(assetsDir, destName));
   }
 
-  // Keep standalone CSS alongside standalone.js when emitted by Rhemlet.
-  const standaloneJsSrc = resolvePackageAsset('@rhemlet/engine/assets/standalone.js');
-  const standaloneCssSrc = path.join(path.dirname(standaloneJsSrc), 'rhemlet-standalone.css');
-  copyIfExists(standaloneCssSrc, path.join(assetsDir, 'standalone.css'));
-
-  // Surface notices at the repo root only if missing, or inside dist/assets/.
+  // Always refresh the single canonical THIRD_PARTY_NOTICES.md at the repo root.
+  const noticesSrc = resolvePackageAsset('@rhemlet/engine/notices');
   const rootNotices = path.join(root, 'THIRD_PARTY_NOTICES.md');
-  const distNotices = path.join(assetsDir, 'THIRD_PARTY_NOTICES.md');
-  if (!existsSync(rootNotices) && existsSync(distNotices)) {
-    cpSync(distNotices, rootNotices);
-  }
+  cpSync(noticesSrc, rootNotices);
 }
 
 async function main() {
   rmSync(distDir, { recursive: true, force: true });
   ensureDir(distDir);
 
-  await buildExtensionHost();
+  const engineVersion = readEngineVersion();
+  await buildExtensionHost(engineVersion);
   await buildAnalysisWorker();
   await buildWebview();
   copyOfflineAssets();
 
-  process.stdout.write('Rhemlet VS Code build complete (dist/).\n');
+  process.stdout.write(`Rhemlet VS Code build complete (dist/, @rhemlet/engine ${engineVersion}).\n`);
 }
 
 main().catch((error) => {

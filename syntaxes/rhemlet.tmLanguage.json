@@ -19,6 +19,12 @@
       "include": "#html-comment"
     },
     {
+      "include": "#raw-css-block"
+    },
+    {
+      "include": "#raw-js-block"
+    },
+    {
       "include": "#reactive-closing-tag"
     },
     {
@@ -180,9 +186,103 @@
         }
       ]
     },
+    "raw-css-block": {
+      "name": "meta.tag.css.rhemlet",
+      "begin": "(<)(css)(?=\\s|/?>|$)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.rhemlet"
+        },
+        "2": {
+          "name": "entity.name.tag.builtin.rhemlet"
+        }
+      },
+      "end": "(/>)|(</)(css)\\s*(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.end.rhemlet"
+        },
+        "2": {
+          "name": "punctuation.definition.tag.begin.rhemlet"
+        },
+        "3": {
+          "name": "entity.name.tag.builtin.rhemlet"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.rhemlet"
+        }
+      },
+      "patterns": [
+        {
+          "begin": ">",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.tag.end.rhemlet"
+            }
+          },
+          "end": "(?=</css\\s*>)",
+          "contentName": "meta.embedded.block.css.rhemlet",
+          "patterns": [
+            {
+              "include": "source.css"
+            }
+          ]
+        },
+        {
+          "include": "#reactive-attribute"
+        }
+      ]
+    },
+    "raw-js-block": {
+      "name": "meta.tag.javascript.rhemlet",
+      "begin": "(<)(javascript)(?=\\s|/?>|$)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.rhemlet"
+        },
+        "2": {
+          "name": "entity.name.tag.builtin.rhemlet"
+        }
+      },
+      "end": "(/>)|(</)(javascript)\\s*(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.end.rhemlet"
+        },
+        "2": {
+          "name": "punctuation.definition.tag.begin.rhemlet"
+        },
+        "3": {
+          "name": "entity.name.tag.builtin.rhemlet"
+        },
+        "4": {
+          "name": "punctuation.definition.tag.end.rhemlet"
+        }
+      },
+      "patterns": [
+        {
+          "begin": ">",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.tag.end.rhemlet"
+            }
+          },
+          "end": "(?=</javascript\\s*>)",
+          "contentName": "meta.embedded.block.javascript.rhemlet",
+          "patterns": [
+            {
+              "include": "source.js"
+            }
+          ]
+        },
+        {
+          "include": "#reactive-attribute"
+        }
+      ]
+    },
     "reactive-closing-tag": {
       "name": "meta.tag.rhemlet",
-      "match": "(</)\\s*(?:(computed|const|external|dataset|macro|use|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge|callout|kpi|formula|live-value)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))\\s*(>)",
+      "match": "(</)\\s*(?:(computed|const|external|dataset|macro|use|css|javascript|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))\\s*(>)",
       "captures": {
         "1": {
           "name": "punctuation.definition.tag.begin.rhemlet"
@@ -200,7 +300,7 @@
     },
     "reactive-opening-tag": {
       "name": "meta.tag.rhemlet",
-      "begin": "(<)(?:(computed|const|external|dataset|macro|use|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge|callout|kpi|formula|live-value)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))(?=\\s|/?>|$)",
+      "begin": "(<)(?:(computed|const|external|dataset|macro|use|css|javascript|input|textarea|number|slider|range-slider|coordinate|toggle|checkbox|date|select|choices|radio-group|multi-select|option|counter|timer|checklist|progress|jump|anchor|text|section|quiz|panel|card|grid|gallery|gallery-item|tabs|tab|steps|step|accordion|disclosure|if|else|alert|badge|tooltip|validation|data-table|column|table|chart|plot|timeline|diagram|node|edge)|([a-z][a-z0-9]*(?:-[a-z0-9]+)+))(?=\\s|/?>|$)",
       "beginCaptures": {
         "1": {
           "name": "punctuation.definition.tag.begin.rhemlet"
@@ -386,7 +486,7 @@
     },
     "expr-function": {
       "name": "support.function.expression.rhemlet",
-      "match": "\\b(?:filter|map|sortBy|summarize|lookup|row|column|abs|sqrt|floor|ceil|round|sin|cos|tan|asin|acos|atan|exp|log|min|max|pow|clamp|len|contains|range|sum|average|minOf|maxOf|join|split|number|string|trim|lower|upper|startsWith|endsWith|replace|slice|ifBlank|formatNumber|formatPercent|formatScientific|formatCurrency|formatDate|dateCompare|dateDiff|dateAdd)(?=\\s*\\()"
+      "match": "\\b(?:filter|map|sortBy|select|derive|summarize|lookup|row|column|abs|sqrt|floor|ceil|round|sin|cos|tan|asin|acos|atan|exp|log|min|max|pow|clamp|len|contains|range|sum|average|minOf|maxOf|variance|stddev|median|quantile|join|split|number|string|trim|lower|upper|startsWith|endsWith|replace|slice|ifBlank|formatNumber|formatPercent|formatScientific|formatCurrency|formatDate|dateCompare|dateDiff|dateAdd)(?=\\s*\\()"
     },
     "expr-operator": {
       "patterns": [

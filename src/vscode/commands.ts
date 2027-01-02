@@ -4,27 +4,21 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { loadExportModule } from '../core/lazy-chunks';
 import {
   isExactRevisionMatch,
   type DocumentIdentity,
   type PreviewRenderState,
 } from '../core/protocol';
 import { collectDocumentAssetRefs } from '../export/asset-collector';
-import {
-  exportDocumentToHtml,
-  type ExportProjectHost,
-  type HtmlExportMode,
-  type HtmlStateSource,
-  type PreviewStateSnapshot,
-} from '../export/html-exporter';
-import {
-  exportDocumentToPdf,
-  probePdfCapability,
-} from '../export/pdf-exporter';
 import type {
-  ProjectManager,
-  WorkspaceProjectState,
-} from '../project/project-manager';
+  ExportProjectHost,
+  HtmlExportMode,
+  HtmlStateSource,
+  PreviewStateSnapshot,
+} from '../export/html-exporter';
+import type { WorkspaceProjectState } from '../project/project-manager';
+import type { ProjectManagerLike } from './lazy-project-manager';
 import {
   DEFAULT_HOST_CONFIG_KEY,
   type DocumentAnalysisOutcome,
@@ -124,7 +118,7 @@ interface LockedExportSnapshot {
 export interface CommandDependencies {
   readonly context: vscode.ExtensionContext;
   readonly languageService: RhemletLanguageService;
-  readonly projectManager: ProjectManager;
+  readonly projectManager: ProjectManagerLike;
   readonly previewManager: PreviewManager;
   readonly diagnostics: vscode.DiagnosticCollection;
   readonly outputChannel: vscode.OutputChannel;
@@ -137,11 +131,20 @@ function getActiveRhemletDocument(previews: PreviewManager): vscode.TextDocument
 
   const activeInput = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input;
   const uri = (activeInput as { uri?: vscode.Uri } | undefined)?.uri;
-  if (!uri || typeof uri.toString !== 'function') return undefined;
-  const uriString = uri.toString();
+  if (uri && typeof uri.toString === 'function') {
+    const uriString = uri.toString();
+    const match = vscode.workspace.textDocuments.find(
+      (candidate) =>
+        isRhemletDocument(candidate, previews) && candidate.uri.toString() === uriString,
+    );
+    if (match) return match;
+  }
+
+  const activePreviewUri = previews.getActivePreviewUri();
+  if (!activePreviewUri) return undefined;
   return vscode.workspace.textDocuments.find(
     (candidate) =>
-      isRhemletDocument(candidate, previews) && candidate.uri.toString() === uriString,
+      isRhemletDocument(candidate, previews) && candidate.uri.toString() === activePreviewUri,
   );
 }
 
@@ -508,6 +511,7 @@ async function runHtmlExport(deps: CommandDependencies, mode: HtmlExportMode): P
   }
 
   try {
+    const { exportDocumentToHtml } = await loadExportModule();
     const result = await exportDocumentToHtml({
       source: locked.source,
       mode,
@@ -657,6 +661,7 @@ async function runExportPdf(deps: CommandDependencies): Promise<void> {
     );
   }
 
+  const { probePdfCapability, exportDocumentToPdf } = await loadExportModule();
   const capability = await probePdfCapability({
     isTrusted,
     executablePath,
